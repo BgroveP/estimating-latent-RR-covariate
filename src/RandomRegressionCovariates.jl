@@ -59,13 +59,16 @@ using CSV
 using DataFrames
 using DelimitedFiles
 using Distributions
+using LegendrePolynomials
 using LinearAlgebra
 using NLopt
-using Printf
 using Random
 using Statistics
-using UMAP
+
+# Needed only by the legacy estimators (covariate.jl, logllopt.jl)
 using MultivariateStats
+using Printf
+using UMAP
 
 # Core files (no external deps beyond stdlib + CSV/DataFrames/etc.)
 include("utils.jl")
@@ -81,8 +84,15 @@ include("logllopt.jl")
 # Model fitting requires RCall (R + lme4)
 include("model.jl")
 
+# Single entry point: REML estimation of x, Σ, σ²_e, group means and BLUPs
+include("fit.jl")
+
 # Re-export key functions
 export
+    # Model fitting
+    fit_rrc,
+    grm,
+    legendre_design,
     # Simulation
     simulate_genetic_covariance,
     simulate_covariates,

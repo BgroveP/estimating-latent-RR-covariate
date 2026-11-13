@@ -1,19 +1,18 @@
-using CSV
-using DataFrames
-using DelimitedFiles
-using Distributions
-using LinearAlgebra
-using Random
+
 
 """
-    simulate_genetic_covariance(order; rng)
+    sim_cov(o, c=o+10, r=0; rng)
 
-Sample a genetic covariance matrix for random regression coefficients.
-Returns (corP, covP) where corP is the correlation matrix and covP is the covariance matrix.
+Sample a covariance matrix for `o` random regression coefficients.
+Builds a `(c + r) × o` matrix `X` of U(-0.5, 0.5) entries, scales its rows by
+weights `b`, and takes the correlation matrix of the scaled matrix. Variances are
+drawn from U(0.5, 1).
+
+Returns `(X, b, corP, covP)`.
 """
-function sim_cov(o, c::Int = g + 1, p::Float64=1.0; rng=Random.default_rng())
-    X = rand(rng, c, o) .- 0.5
-    b = rand(rng, c) .* (rand(rng, c) .<= p)
+function sim_cov(o::Int, c::Int = o + 10, r::Int = 0; rng=Random.default_rng())
+    X = rand(rng, c+r, o) .- 0.5
+    b = [rand(rng, c); rand(rng, r)]
     corP = cor(Diagonal(b) * X)
     varP = 0.5 .+ rand(rng, o) / 2
     covP = round.(Diagonal(sqrt.(varP)) * corP * Diagonal(sqrt.(varP)), digits = 10)
@@ -21,61 +20,62 @@ function sim_cov(o, c::Int = g + 1, p::Float64=1.0; rng=Random.default_rng())
 end
 
 """
-    simulate_covariates(ngroups; rng)
+    sim_covar(g; rng)
 
-Sample true covariate locations in [-1, 1].
-First group is -1, last group is 1, intermediate groups are random.
+Sample true covariate locations in [-1, 1] for `g` groups.
+One group is placed at -1 and one at 1; the rest are uniform in (-1, 1).
+The order of the groups is random.
 """
 function sim_covar(g::Int; rng=Random.default_rng())
-    return sample([[-1.0]; 2 * (rand(rng, g - 2) .- 0.5); [1.0]], g, replace = false)
+    return shuffle(rng, [[-1.0]; 2 .* (rand(rng, g - 2) .- 0.5); [1.0]])
 end
 
 """
-    simulate_phenotypes(; ngroups, order, nsamples, h2, rng)
+    sim_M(n, m; rng)
 
-Simulate phenotypes for a random regression model.
-Returns a NamedTuple with phenotypes DataFrame, true covariates, true breeding values,
-genetic correlation matrix, and genetic covariance matrix.
+Simulate genotypes (0/1/2) for `n` individuals at `m` biallelic markers under
+Hardy-Weinberg equilibrium. Minor allele frequencies are drawn from U(0, 0.5).
+
+Returns `(M, p)`: the `n × m` genotype matrix and the allele frequencies.
 """
+function sim_M(n::Int, m::Int; rng=Random.default_rng())
+    # Allele frequencies, folded to the minor allele
+    p = rand(rng, m)
+    p = min.(p, 1 .- p)
 
-function sim_M(n,m)
-
-    o = zeros(Int8, n, m)
-    
-    # Allele frequencies
-    p = rand(m)
-    p = (1 .- p) .* (p .>= 0.5) + p .* (p .< 0.5)
-
-    # Genotypes
-    for i in 1:n
-        o[i,:] = (rand(m) .<= p) + (rand(m) .<= p)
-    end
-    
-    return o, p
+    # Genotypes as the sum of two allele draws
+    M = Int8.(rand(rng, n, m) .<= p') .+ Int8.(rand(rng, n, m) .<= p')
+    return M, p
 end
 
-function center_M(M, p)
+"""
+    center_M(M, p)
 
-    Z = zeros(size(M))
-    for i in axes(M, 2)
-        Z[:,i] = M[:,i] .- 2*p[i]
-    end
-    return Z
-end
+Center genotypes by subtracting twice the allele frequency of each marker.
+"""
+center_M(M::AbstractMatrix, p::AbstractVector) = M .- 2 .* p'
 
-function sim_phen(; g::Int=10, o::Int=20, c::Int=10*o, m::Int=100, p= 0.5, n::Int=100, h2::Float64=0.25, pmissing = 0.3, rng=Random.default_rng())
+"""
+    sim_phen(; g, o, c, m, r, n, h2, rng)
+
+Simulate phenotypes for a random regression model with genotype-by-environment
+interaction. Each of `m` markers gets `o` Legendre coefficients drawn from
+MVN(0, covP); individual coefficients are `Z * b'`, and the genetic value in
+environment x is the Legendre basis at x times these coefficients. Phenotypes are
+scaled to unit residual variance.
+
+Returns a NamedTuple with `phenotypes` (DataFrame), `h2`, centered genotypes `Z`,
+and `covPX` (the transposed matrix used to build covP).
+"""
+function sim_phen(; g::Int=10, o::Int=20, c::Int=o+10, m::Int=100, r=10, n::Int=100, h2::Float64=0.25, rng=Random.default_rng())
     
     # Sample GxE
-    covPX, covPb, corP, covP = sim_cov(o, c, p; rng=rng)
+    covPX, covPb, corP, covP = sim_cov(o, c, r; rng=rng)
     xlocs = sim_covar(g; rng=rng)
 
     # Sample markers
     M, allfreq = sim_M(n,m)
-
-    # Genetic similarity matrix
     Z = center_M(M, allfreq)
-    G = Z * Z'
-    G = 1/mean(diag(G)) * G
 
     # Sample marker effects
     distP = MvNormal(zeros(o), covP)
@@ -91,11 +91,11 @@ function sim_phen(; g::Int=10, o::Int=20, c::Int=10*o, m::Int=100, p= 0.5, n::In
         )
         
     # Build design matrix and calculate genetic values
-    X = zeros(size(df, 1), o)
+    X = ones(size(df, 1), o)
     for i in 1:o
-        X[:, i] = repeat(Pl.(xlocs, i), inner = n)
+        X[:, i] = repeat(Pl.(xlocs, i - 1), inner = n)
     end
-    U = vcat(repeat([M * b'], g)...)
+    U = vcat(repeat([Z * b'], g)...)
 
     df.u = diag(X * U')
     varu = var(df.u)
@@ -107,38 +107,49 @@ function sim_phen(; g::Int=10, o::Int=20, c::Int=10*o, m::Int=100, p= 0.5, n::In
 
     return (
         phenotypes = df,
-        xlocs = xlocs,
-        corP = corP,
-        covP = covP,
         h2 = h2,
-        M = M,
-        covPX = covPX
+        Z = Z,
+        covPX = covPX'
     )
 end
 
 """
     write_simulation(sim; data_dir)
 
-Write simulation results to CSV files in the given directory.
+Write the output of `sim_phen` to CSV files in the given directory:
+`phenotypes.csv`, `xlocs.csv` (true covariate per group, in group order),
+`Z.csv` (centered genotypes), `covPX.csv` and `h2.csv`.
 """
 function write_simulation(sim; data_dir::String="data/raw")
     mkpath(data_dir)
     CSV.write(joinpath(data_dir, "phenotypes.csv"), sim.phenotypes)
-    writedlm(joinpath(data_dir, "correlations.csv"), sim.corP, ",")
-    writedlm(joinpath(data_dir, "xlocs.csv"), sim.xlocs, ",")
-    writedlm(joinpath(data_dir, "u.csv"), sim.u, ",")
+    writedlm(joinpath(data_dir, "xlocs.csv"), group_xlocs(sim.phenotypes), ",")
+    writedlm(joinpath(data_dir, "Z.csv"), sim.Z, ",")
+    writedlm(joinpath(data_dir, "covPX.csv"), sim.covPX, ",")
+    writedlm(joinpath(data_dir, "h2.csv"), sim.h2, ",")
 end
 
 """
     read_simulation(data_dir)
 
-Read simulation data from CSV files.
-Returns a NamedTuple with phenotypes, truex, trueu, corP.
+Read simulation data written by `write_simulation`.
+Returns a NamedTuple with `phenotypes`, `truex`, `h2`, `Z` and `covPX`.
 """
 function read_simulation(data_dir::String="data/raw")
     phen = CSV.read(joinpath(data_dir, "phenotypes.csv"), DataFrame)
-    truex = CSV.read(joinpath(data_dir, "xlocs.csv"), DataFrame, header=false).Column1
-    trueu = Array(CSV.read(joinpath(data_dir, "u.csv"), DataFrame, header=false))'
-    corP = readdlm(joinpath(data_dir, "correlations.csv"), ',', Float64)
-    return (phenotypes=phen, truex=truex, trueu=trueu, corP=corP)
+    truex = vec(readdlm(joinpath(data_dir, "xlocs.csv"), ',', Float64))
+    Z = readdlm(joinpath(data_dir, "Z.csv"), ',', Float64)
+    covPX = readdlm(joinpath(data_dir, "covPX.csv"), ',', Float64)
+    h2 = readdlm(joinpath(data_dir, "h2.csv"), ',', Float64)[1]
+    return (phenotypes=phen, truex=truex, h2=h2, Z=Z, covPX=covPX)
+end
+
+"""
+    group_xlocs(phen)
+
+True covariate value of each group, ordered by group number.
+"""
+function group_xlocs(phen::DataFrame)
+    gx = unique(phen[:, [:group, :x]])
+    return gx.x[sortperm(gx.group)]
 end
