@@ -1,0 +1,12 @@
+# Environment to run the workflow from (on GenomeDK: a login or front-end node):
+#   conda env create -f workflow/envs/snakemake.yaml
+#   conda activate gembench-snakemake
+name: gembench-snakemake
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python >=3.11
+  - snakemake >=8
+  - snakemake-executor-plugin-slurm

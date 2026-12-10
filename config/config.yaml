@@ -1,0 +1,143 @@
+# Configuration of the GEM.jl vs DMU benchmark (see README.md).
+#
+# A study = scenarios (simulation settings) × replicates × methods.
+# Scenarios are `simulation_defaults`, overridden by the study's `fixed`
+# settings and by every combination of its `grid` (a scenario per combination).
+
+# ── Software ─────────────────────────────────────────────────────────────
+julia: julia              # Julia executable (1.11 or later)
+rscript: Rscript          # Rscript with AlphaSimR, data.table, jsonlite, ggplot2
+threads: 4                # threads per fit: Julia threads for GEM, MKL/OMP threads for DMU
+dmu:
+  bindir: ""              # folder with dmu1, dmuai and dmu4; "" = found on PATH
+  path_prepend: []        # folders put first on PATH when DMU runs (e.g. a runtime library)
+  workdir: ""             # where DMU's working directories go; "" = $TMPDIR / system temp
+
+seed_base: 20260000       # seed of replicate r is seed_base + r (same seeds in every scenario)
+studies_to_run: [agreement_single, agreement_multi, agreement_mt, gxe, scaling]
+
+# ── Simulation (AlphaSimR) ───────────────────────────────────────────────
+simulation_defaults:
+  n_founders: 200          # founder haplotypes from MaCS
+  n_chr: 10
+  seg_sites: 1000          # segregating sites per chromosome
+  n_snp_per_chr: 500       # SNP chip
+  n_qtl_per_chr: 100
+  n_gen: 4                 # generations of random mating after the founders
+  n_per_gen: 1000          # animals per generation
+  n_gen_pheno: 2           # generations with records (before the last one)
+  n_gen_geno: 3            # last generations genotyped (must exceed n_gen_pheno for genomic models)
+  n_env: 1                 # environments
+  order_true: 2            # Legendre order of the true reaction norms on the latent covariate
+  coef_decay: 0.5          # variance of coefficient j is coef_decay^j (before scaling)
+  nugget: 0.05             # share of the genetic (co)variance between environments not explained by x
+  records_per_ind: 1       # environments in which each animal with records is recorded (one record each)
+  h2: 0.3                  # mean heritability over environments
+  n_herds: 20
+  var_herd: 0.2
+  sex_effect: 0.5
+  var_env_mean: 1.0
+  n_envcov_informative: 10 # observed environmental covariates that depend on x
+  n_envcov_noise: 10       # observed environmental covariates that are pure noise
+  envcov_noise_sd: 0.3     # noise in the informative covariates
+
+# ── Methods ──────────────────────────────────────────────────────────────
+# software: gem | dmu; model: am | gblup | rr | latent | mt | across;
+# mode: reml (estimate the parameters, always with the pedigree A)
+#       | blup (true variances, direct solver) | pcg (true variances, PCG / DMU5);
+# relationship: matrix used to PREDICT breeding values: A (default) or G
+#       (default for gblup). With reml + G, the REML estimates from A are
+#       used in a BLUP with G (for latent: also the estimated covariates).
+#       Genomic information is never used to estimate parameters.
+# covariate (rr): true | pca; order: Legendre order of the fitted model;
+# starts (latent): starting points; max_n_env: skip scenarios with more environments;
+# options: dmu_method (DMU $ANALYSE method), maxiter (GEM), pcg_tol (GEM),
+#          dmu5_maxit, dmu5_conv, dmu5_ram_mb (DMU5)
+methods:
+  # single environment
+  gem_am_reml:     {software: gem, model: am, mode: reml}
+  dmu_am_reml:     {software: dmu, model: am, mode: reml}
+  gem_am_blup:     {software: gem, model: am, mode: blup}
+  dmu_am_blup:     {software: dmu, model: am, mode: blup}
+  gem_am_pcg:      {software: gem, model: am, mode: pcg}
+  dmu_am_pcg:      {software: dmu, model: am, mode: pcg}
+  gem_gblup_reml:  {software: gem, model: gblup, mode: reml}    # REML with A, BLUP with G
+  dmu_gblup_reml:  {software: dmu, model: gblup, mode: reml}
+  gem_gblup_blup:  {software: gem, model: gblup, mode: blup}
+  dmu_gblup_blup:  {software: dmu, model: gblup, mode: blup}
+  # several environments
+  gem_latent:        {software: gem, model: latent, mode: reml, order: 2, starts: 5}
+  gem_latent_G:      {software: gem, model: latent, mode: reml, order: 2, starts: 5, relationship: G}
+  gem_rr_true_reml:  {software: gem, model: rr, covariate: "true", mode: reml, order: 2}
+  dmu_rr_true_reml:  {software: dmu, model: rr, covariate: "true", mode: reml, order: 2}
+  gem_rr_true_reml_G: {software: gem, model: rr, covariate: "true", mode: reml, order: 2, relationship: G}
+  dmu_rr_true_reml_G: {software: dmu, model: rr, covariate: "true", mode: reml, order: 2, relationship: G}
+  gem_rr_true_blup:  {software: gem, model: rr, covariate: "true", mode: blup, order: 2}
+  dmu_rr_true_blup:  {software: dmu, model: rr, covariate: "true", mode: blup, order: 2}
+  gem_rr_true_pcg:   {software: gem, model: rr, covariate: "true", mode: pcg, order: 2}
+  dmu_rr_true_pcg:   {software: dmu, model: rr, covariate: "true", mode: pcg, order: 2}
+  gem_rr_pca_reml:   {software: gem, model: rr, covariate: pca, mode: reml, order: 2}
+  dmu_rr_pca_reml:   {software: dmu, model: rr, covariate: pca, mode: reml, order: 2}
+  gem_rr_pca_reml_G: {software: gem, model: rr, covariate: pca, mode: reml, order: 2, relationship: G}
+  gem_mt_reml:       {software: gem, model: mt, mode: reml, max_n_env: 3}
+  dmu_mt_reml:       {software: dmu, model: mt, mode: reml, max_n_env: 3}
+  gem_mt_blup:       {software: gem, model: mt, mode: blup}
+  dmu_mt_blup:       {software: dmu, model: mt, mode: blup, max_n_env: 20}
+  gem_mt_pcg:        {software: gem, model: mt, mode: pcg}
+  dmu_mt_pcg:        {software: dmu, model: mt, mode: pcg, max_n_env: 20}
+  gem_across_reml:   {software: gem, model: across, mode: reml}
+  dmu_across_reml:   {software: dmu, model: across, mode: reml}
+  oracle:            {software: gem, model: mt, mode: blup}                  # true covariances, A
+  oracle_G:          {software: gem, model: mt, mode: blup, relationship: G} # true covariances, G
+
+# ── Studies ──────────────────────────────────────────────────────────────
+studies:
+  # Same model in both programs: do variance components, log-likelihoods and
+  # predictions agree, and how long does each take?
+  agreement_single:
+    replicates: 5
+    fixed: {n_env: 1, n_per_gen: 1000}
+    methods: [gem_am_reml, dmu_am_reml, gem_am_blup, dmu_am_blup, gem_am_pcg, dmu_am_pcg,
+              gem_gblup_reml, dmu_gblup_reml, gem_gblup_blup, dmu_gblup_blup]
+    resources: {mem_mb: 8000, runtime: 60}
+
+  agreement_multi:
+    replicates: 5
+    fixed: {n_env: 6, records_per_ind: 3, n_per_gen: 500}
+    methods: [gem_rr_true_reml, dmu_rr_true_reml, gem_rr_true_reml_G, dmu_rr_true_reml_G,
+              gem_rr_true_blup, dmu_rr_true_blup, gem_rr_true_pcg, dmu_rr_true_pcg,
+              gem_mt_blup, dmu_mt_blup, gem_mt_pcg, dmu_mt_pcg, gem_across_reml, dmu_across_reml]
+    resources: {mem_mb: 8000, runtime: 240}
+
+  # Multitrait REML with 1, 2 and 3 traits (one per environment; 1 trait is
+  # GBLUP through the multitrait code). Animals are recorded in every
+  # environment, without residual covariances (separate records).
+  agreement_mt:
+    replicates: 5
+    fixed: {records_per_ind: 3, n_per_gen: 500}
+    grid:
+      n_env: [1, 2, 3]
+    methods: [gem_mt_reml, dmu_mt_reml, gem_mt_blup, dmu_mt_blup]
+    resources: {mem_mb: 8000, runtime: 240}
+
+  # GxE prediction: GEM with estimated covariates against the alternatives
+  # that standard software can fit. Parameters are estimated with the
+  # pedigree; the *_G methods predict with G using those estimates.
+  gxe:
+    replicates: 10
+    fixed: {records_per_ind: 2, n_per_gen: 1000}
+    grid:
+      n_env: [10, 20, 40]
+      n_envcov_noise: [0, 30]
+    methods: [gem_latent, gem_latent_G, gem_rr_pca_reml, dmu_rr_pca_reml, gem_rr_pca_reml_G,
+              gem_rr_true_reml, dmu_rr_true_reml, gem_across_reml, dmu_across_reml, oracle, oracle_G]
+    resources: {mem_mb: 16000, runtime: 720}
+
+  # Run time and memory as the data grow (pedigree animal model)
+  scaling:
+    replicates: 2
+    fixed: {n_env: 1, n_gen_geno: 1, n_snp_per_chr: 100}
+    grid:
+      n_per_gen: [1000, 5000, 20000]     # animals = (n_gen + 1) × n_per_gen
+    methods: [gem_am_reml, dmu_am_reml, gem_am_blup, dmu_am_blup, gem_am_pcg, dmu_am_pcg]
+    resources: {mem_mb: 32000, runtime: 720}

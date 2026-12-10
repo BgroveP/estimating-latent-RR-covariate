@@ -1,0 +1,9 @@
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - r-base >=4.3
+  - r-alphasimr >=1.5
+  - r-data.table
+  - r-jsonlite
+  - r-ggplot2

@@ -1,0 +1,13 @@
+# Snakemake profile for a workstation (Linux, WSL or macOS).
+#
+#   snakemake --profile profiles/local
+#
+# R with AlphaSimR, data.table, jsonlite and ggplot2 is taken from PATH; add
+# `use-conda: true` to build it from workflow/envs/r.yaml instead.
+cores: 8
+resources:
+  mem_mb: 32000
+latency-wait: 5
+rerun-incomplete: true
+printshellcmds: true
+keep-going: true

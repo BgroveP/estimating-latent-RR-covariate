@@ -1,0 +1,34 @@
+# Benchmark of GEM.jl against DMU on data simulated with AlphaSimR.
+#
+#   snakemake -n                                   # dry run: list the jobs
+#   snakemake --cores 8 --use-conda                # run locally
+#   snakemake --profile profiles/genomedk          # run on GenomeDK (Slurm)
+#   snakemake --configfile config/test.yaml ...    # small test run
+#
+# Layout:
+#   data/{study}/{scenario}/rep{rep}/               simulated data (AlphaSimR)
+#   results/fits/{study}/{scenario}/rep{rep}/{method}/fit.json, pred.csv
+#   results/summary/{study}/{metrics,fits,agreement}.csv
+#   results/figures/{study}/*.png
+
+import itertools
+import json
+import os
+import shutil
+
+configfile: "config/config.yaml"
+
+# The shell commands are POSIX; on Windows use bash (e.g. from Git for Windows)
+if os.name == "nt" and shutil.which("bash"):
+    shell.executable(shutil.which("bash"))
+
+include: "rules/common.smk"
+include: "rules/simulate.smk"
+include: "rules/fit.smk"
+include: "rules/report.smk"
+
+
+rule all:
+    input:
+        [f"results/summary/{s}/metrics.csv" for s in STUDIES_TO_RUN],
+        [f"results/figures/{s}/done" for s in STUDIES_TO_RUN],

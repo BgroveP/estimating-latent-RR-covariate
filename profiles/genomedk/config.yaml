@@ -1,0 +1,22 @@
+# Snakemake profile for GenomeDK (Slurm).
+#
+#   snakemake --profile profiles/genomedk
+#
+# Needs snakemake >= 8 and snakemake-executor-plugin-slurm (see
+# workflow/envs/snakemake.yaml). Set slurm_account to your GenomeDK project.
+executor: slurm
+jobs: 200
+use-conda: true
+conda-prefix: .snakemake/conda
+latency-wait: 60
+retries: 1
+rerun-incomplete: true
+printshellcmds: true
+keep-going: true
+default-resources:
+  slurm_account: "CHANGE_ME"      # your GenomeDK project
+  slurm_partition: "normal"
+  mem_mb: 8000
+  runtime: 120                    # minutes
+set-threads:
+  fit: 4

@@ -1,0 +1,48 @@
+# Small, fast settings to check that the pipeline runs end to end
+# (a few minutes on a laptop):
+#   snakemake --cores 4 --configfile config/test.yaml
+# The values here are merged into config/config.yaml.
+
+threads: 2
+studies_to_run: [agreement_single, agreement_multi, agreement_mt, gxe, scaling]
+
+simulation_defaults:
+  n_founders: 100
+  n_chr: 5
+  seg_sites: 500
+  n_snp_per_chr: 200
+  n_qtl_per_chr: 50
+  n_gen: 3
+  n_per_gen: 300
+  n_gen_pheno: 2
+  n_gen_geno: 3
+
+# one starting point for the latent covariates, to keep the test short
+methods:
+  gem_latent: {starts: 1}
+  gem_latent_G: {starts: 1}
+
+studies:
+  agreement_single:
+    replicates: 1
+    fixed: {n_env: 1, n_per_gen: 300}
+  agreement_multi:
+    replicates: 1
+    fixed: {n_env: 6, records_per_ind: 3, n_per_gen: 200}
+    resources: {runtime: 5}        # minutes; slow fits (multitrait REML) are cut off
+  agreement_mt:
+    replicates: 1
+    fixed: {records_per_ind: 3, n_per_gen: 200}
+    resources: {runtime: 10}
+  gxe:
+    replicates: 2
+    fixed: {records_per_ind: 2, n_per_gen: 300}
+    resources: {runtime: 5}
+    grid:
+      n_env: [8]
+      n_envcov_noise: [0, 20]
+  scaling:
+    replicates: 1
+    fixed: {n_env: 1, n_gen_geno: 1, n_snp_per_chr: 50}
+    grid:
+      n_per_gen: [300, 1000]

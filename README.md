@@ -1,146 +1,259 @@
-# RandomRegressionCovariates.jl
+# GEM.jl vs DMU: a benchmark pipeline
 
-A Julia package for simultaneous estimation of covariates and genetic merits
-in random regression models on stratified data.
+A Snakemake pipeline that compares [GEM.jl](https://github.com/BgroveP/GEM.jl)
+with [DMU](http://dmu.agrsci.dk) on data simulated with
+[AlphaSimR](https://cran.r-project.org/package=AlphaSimR). It answers three
+questions:
 
-## Background
+1. **Agreement:** do GEM and DMU give the same variance components,
+   log-likelihoods and breeding values when they fit the same model, and do
+   the iterative (PCG) solvers give the same breeding values as the direct
+   ones?
+2. **GxE prediction:** how accurately does GEM's random regression on
+   *estimated* environmental covariates (`leg(latent(env), k)`) predict
+   genetic values across environments, compared with what standard software
+   can fit: a random regression on a known or PCA-derived covariate, a
+   multitrait model, or a model without GxE?
+3. **Scaling:** how do run time and memory grow with the size of the data?
 
-Random regression models are lower-rank alternatives to multi-trait models. In cases
-like random regression survival models and genotype-environment (GxE) models, the
-covariate is typically predefined (e.g., parity number). This package develops a
-framework for **learning the covariate from the data** simultaneously with the
-genetic merits.
+Parameters are always estimated with the pedigree; genomic information (G) is
+only used to predict breeding values.
 
-The motivating application comes from sow survival analysis, where survival to
-adjacent parities is more strongly correlated than distant ones. However, when the
-life cycle is stratified differently (e.g., lactation vs. gestation periods), the
-chronological ordering may not correspond to the genetic correlation structure.
-This package estimates an underlying covariate that best explains the observed
-genetic correlation pattern.
+The earlier exploratory code (the `RandomRegressionCovariates` package and
+scripts 01–07) is kept in [archive/](archive/).
 
-## Quick Start
+## Layout
 
-```bash
-# Run the full pipeline (simulate + estimate + compare)
-julia --project=. scripts/run_all.jl
+```
+config/config.yaml        studies, scenarios, methods, simulation settings
+config/test.yaml          small settings for a quick end-to-end check
+profiles/genomedk/        Snakemake profile for GenomeDK (Slurm)
+profiles/local/           Snakemake profile for a workstation
+workflow/Snakefile        the pipeline
+workflow/rules/           simulate, fit, report rules
+workflow/scripts/         simulate.R (AlphaSimR), fit.jl, summarize.jl, figures.R
+workflow/envs/            conda environments (R + AlphaSimR; Snakemake itself)
+src/                      GEMBench.jl: data loading, GEM and DMU interfaces, evaluation
+test/runtests.jl          checks that GEM and DMU agree on small data
+archive/                  previous exploratory work
+```
 
-# Or step by step:
-julia --project=. scripts/01_simulate.jl --ngroups=20 --nsamples=100 --h2=0.25
-julia --project=. scripts/03_estimate_reml_umap.jl --method=umap --niterations=30
-julia --project=. scripts/03_estimate_reml_umap.jl --method=pca --niterations=30
-julia --project=. scripts/05_estimate_nlopt.jl --objective=projection --niterations=5
-julia --project=. scripts/06_estimate_reml_joint.jl --ngroups=20 --nsamples=100
+Outputs:
 
-# Fastest demo (small dataset, PCA method):
-julia --project=. scripts/quickstart.jl
+```
+data/{study}/{scenario}/rep{r}/                      simulated data
+results/fits/{study}/{scenario}/rep{r}/{method}/     fit.json, pred.csv
+results/summary/{study}/fits.csv                     one row per fit
+results/summary/{study}/metrics.csv                  accuracy per fit and set of cells
+results/summary/{study}/agreement.csv                GEM vs DMU, PCG vs direct
+results/figures/{study}/*.png
+logs/
+```
 
-# Run tests:
+## Simulation
+
+`workflow/scripts/simulate.R` simulates, per data set:
+
+- a genome with MaCS (`runMacs`), a SNP chip and QTL;
+- `n_gen` generations of random mating with `n_per_gen` animals each
+  (pedigree from AlphaSimR);
+- `n_env` environments, simulated as AlphaSimR traits. Their genetic
+  covariance is `G0 = Φ Σ Φ'`, plus a nugget, where Φ holds normalized Legendre
+  polynomials (order `order_true`) of a latent covariate `x` per environment.
+  So the true covariates, and the true genetic value of every animal in every
+  environment, are known;
+- records: animals in the `n_gen_pheno` generations before the last are each
+  recorded in `records_per_ind` random environments, with herd, sex and
+  environment effects and residual variance set by `h2`;
+- observed environmental covariates: `n_envcov_informative` noisy linear
+  functions of `x` and `n_envcov_noise` pure-noise covariates (used by the
+  PCA approach).
+
+The last generation is genotyped but has no records: it is the validation set.
+
+## Methods
+
+Defined in `config/config.yaml` under `methods`. Each one is a software
+(`gem` or `dmu`), a model, a mode and the relationship matrix used to predict
+breeding values (`relationship`: `A`, the default, or `G`). K below is that
+matrix:
+
+| model | formula (GEM notation) | in GEM | in DMU |
+|---|---|---|---|
+| `am` | `y = herd + sex + (id\|A)` (pedigree) | ✓ | ✓ |
+| `gblup` | `y = herd + sex + (id\|G)` | ✓ | ✓ (GREL) |
+| `rr` | `y = env + herd + sex + (id\|K\|leg(x,k))`, x known: `true` or `pca` | ✓ | ✓ |
+| `latent` | `y = env + herd + sex + (id\|K\|leg(latent(env),k))`, x estimated | ✓ | – |
+| `mt` | one trait per environment, unstructured genetic covariance | ✓ | ✓ |
+| `across` | `y = env + herd + sex + (id\|K)`: no GxE | ✓ | ✓ |
+
+Modes:
+
+- `reml`: estimate the parameters by AI-REML (DMUAI in DMU), **always with the
+  pedigree (A)**. Genomic information is never used to estimate parameters.
+  With `relationship: G`, the estimates (variances, and for `latent` the
+  estimated covariates) are then used in a BLUP with G (DMU4 in DMU); the
+  run time is split into `time_reml` and `time_predict`. `gblup` + `reml`
+  is therefore "REML with A, GBLUP with G".
+  Both programs start REML from the same values: GEM's defaults (per trait,
+  the residual variance after an OLS fit of the fixed effects, split equally
+  between the genetic term and the residual; covariances zero), which are
+  written into DMU's `$PRIOR` (converted to DMU's parameterization for `rr`).
+- `blup`: BLUP with the true simulated variances, direct solver (GEM: sparse
+  Cholesky; DMU: DMU4).
+- `pcg`: the same BLUP, solved iteratively (GEM: `solver = :pcg`; DMU: DMU5,
+  iteration on data). Used to compare the iterative solvers with each other
+  and with the direct solvers. Pedigree (A) only.
+
+The `oracle` method is the multitrait BLUP with the true covariances between
+environments (`oracle_G`: the same with G).
+
+Both programs get exactly the same model:
+
+- GEM builds G (VanRaden, 0.99G + 0.01I), and its inverse is passed to DMU as
+  a GREL file, together with log|G|. A is built by both programs from the
+  same pedigree file.
+- DMU's random-regression intercept is the class effect itself (covariate 1).
+  So DMU gets GEM's normalized Legendre polynomials divided by φ₀ = 1/√2, and
+  the coefficient covariances are converted back (Σ_GEM = 2 Σ_DMU).
+  Predictions and the implied covariance between environments are directly
+  comparable.
+- Animals with records in several environments have one record per row.
+  Multitrait models therefore have no residual covariances (DMU's NOCOV,
+  GEM's `omit`).
+
+## Evaluation
+
+For each fit (`summarize.jl`), predictions of every animal in every
+environment are compared with the true genetic values in three sets of cells:
+`validation` (last generation, no records), `unobserved` (animals with
+records, in environments without their record) and `observed`. Measures are:
+
+- the correlation over all cells (`acc_global`);
+- the mean correlation within environments (`acc_within`);
+- the regression of true on predicted values (`slope`);
+- `rmse`.
+
+The summary also reports:
+
+- run time;
+- REML log-likelihood;
+- convergence;
+- for `rr`/`latent`, |cor(x, x_true)| of the covariate used.
+
+`agreement.csv` pairs fits that should give the same answer (same model,
+covariate, order and prediction relationship):
+
+- `gem_vs_dmu`: GEM and DMU in the same mode;
+- `pcg_vs_direct`: PCG and the direct solver within one program.
+
+For each pair it gives the correlation and largest difference of the
+predictions, the relative difference of the genetic and residual
+covariances, log-likelihoods, run times and iterations (for PCG: GEM's PCG
+iterations, DMU5's rounds of iteration on data).
+
+Log-likelihoods: DMU's `Log(lh)` (in LLIK) is −2 logL plus a constant. The
+pipeline reports −½ × `Log(lh)` as DMU's `logL` and keeps the raw value as
+`dmu_loglh`. Differences between models are then the same in both programs:
+checked on the test data, for example random regression vs the
+across-environment model. The constants still differ, so compare differences,
+not the values themselves.
+
+Fits that do not finish within 90% of the study's `runtime` are stopped. They
+are recorded as failed (`error` in `fits.csv`), so one slow fit does not block
+the summary. GEM's multitrait REML can be slow: on the test data (6
+environments, 600 genotyped animals) it took about 12 s per iteration, and its
+EM fallback steps raise the log-likelihood only slowly. So multitrait REML is
+compared in its own study, `agreement_mt`, with 1, 2 and 3 traits (1 trait is
+GBLUP through the multitrait code), and limited to `max_n_env: 3`. The GxE
+study uses multitrait models only as the oracle (BLUP with the true
+covariances).
+
+Memory is recorded at two levels:
+
+- **The program itself** (`maxrss_mb` in `fits.csv`). For GEM this is the
+  peak resident memory of the Julia process, which also covers loading the
+  data, building G and the warm-up fit; `mem_alloc_fit_mb` is the memory
+  allocated by the timed fit. For DMU it is the peak resident memory of DMU1
+  and DMUAI/DMU4 (`maxrss_dmu1_mb`, `maxrss_dmu2_mb`). These come from GNU
+  `/usr/bin/time`, so they are only measured on Linux.
+- **The whole job** (`job_max_rss_mb`, `job_cpu_time_s`). These come from
+  Snakemake's `benchmark` files in `results/benchmarks/`, and include child
+  processes. For a DMU job they also include the Julia process that writes
+  DMU's input files.
+
+Run time is the wall time of the fit, with the same number of threads for both
+programs: Julia threads for GEM, and `MKL_NUM_THREADS`/`OMP_NUM_THREADS` for
+DMU. For GEM, the same fit(s) are first run on a fifth of the animals (`warmup`,
+reported as `time_warmup`): Julia compiles code the first time it runs, and
+this warm-up triggers that compilation, so the timed fit on the full data
+excludes it. `time_warmup` is thus compilation plus a small fit, and is not
+part of `time_fit`. For
+DMU it includes DMU1 (reading and recoding the data and relationship files).
+Building G is timed separately for GEM (`time_relationships`), and is not part
+of DMU's time.
+
+## Running on GenomeDK
+
+1. Get the code and a Snakemake environment:
+
+   ```sh
+   git clone <this repository> && cd <repository>
+   conda env create -f workflow/envs/snakemake.yaml
+   conda activate gembench-snakemake
+   ```
+
+2. Install Julia (1.11 or later) with juliaup, if it is not there:
+   `curl -fsSL https://install.julialang.org | sh`.
+
+3. Put the Linux DMU binaries (`dmu1`, `dmuai`, `dmu4`) in a folder and set
+   `dmu.bindir` in `config/config.yaml`, or put them on PATH.
+
+4. Set `slurm_account` in `profiles/genomedk/config.yaml` to your project.
+
+5. Check the plan, run a small test, then run everything:
+
+   ```sh
+   snakemake -n --profile profiles/genomedk
+   snakemake --profile profiles/genomedk --configfile config/test.yaml
+   snakemake --profile profiles/genomedk
+   ```
+
+   The first job (`julia_setup`) installs GEM.jl from GitHub and precompiles
+   the Julia environment. The R environment (AlphaSimR, data.table,
+   jsonlite, ggplot2) is built by conda from `workflow/envs/r.yaml`.
+
+Choose the studies with `studies_to_run`, the replicates and grids in each
+study, and memory and run time per study under `resources`.
+
+## Running locally
+
+On Linux, WSL or macOS, with R (AlphaSimR, data.table, jsonlite, ggplot2),
+Julia and DMU on PATH:
+
+```sh
+snakemake --profile profiles/local --configfile config/test.yaml
+```
+
+On Windows, Snakemake's shell commands need a POSIX shell. Running the pieces
+by hand works:
+
+```sh
+Rscript workflow/scripts/simulate.R --params '<json>' --seed 1 --out data/x/base/rep1
+julia --project=. -t 4 workflow/scripts/fit.jl --data data/x/base/rep1 --out results/x \
+      --method '{"name":"gem_latent","software":"gem","model":"latent","order":2}'
+```
+
+The Windows DMU build needs Intel's OpenMP runtime (`libiomp5md.dll`). If it is
+missing, point `dmu.path_prepend` to a folder that has it, for example the
+`bin` folder of a Julia `IntelOpenMP_jll` artifact.
+
+## Tests
+
+```sh
 julia --project=. -e 'using Pkg; Pkg.test()'
 ```
 
-## Package Structure
-
-```
-├── src/                              # Core Julia module
-│   ├── RandomRegressionCovariates.jl # Module entry point
-│   ├── simulate.jl                   # Data simulation
-│   ├── model.jl                      # REML model fitting (via R lme4)
-│   ├── covariate.jl                  # Covariate estimation (PCA, MDS, UMAP, grid, random, AOS)
-│   ├── nlopt.jl                      # NLopt optimization with custom objective functions
-│   ├── logllopt.jl                   # Joint REML: estimate x, fixed & random effects simultaneously
-│   └── utils.jl                      # Utilities (cov2cor, normalize, polynomial design)
-├── scripts/                          # Runnable pipeline scripts
-│   ├── quickstart.jl                 # Fast demo (single script)
-│   ├── 01_simulate.jl                # Step 1: Simulate phenotypes
-│   ├── 02_estimate_reml_grid.jl      # Step 2: Grid search covariate estimation
-│   ├── 03_estimate_reml_umap.jl      # Step 3: UMAP/PCA/MDS covariate estimation
-│   ├── 04_ols_baseline.jl            # OLS baseline demonstration
-│   ├── 05_estimate_nlopt.jl          # NLopt optimization covariate estimation
-│   ├── 06_estimate_reml_joint.jl     # Joint REML: single-step x + effects estimation
-│   ├── run_all.jl                    # Run the full pipeline
-│   └── REML.R                        # Standalone R script for REML fitting
-├── test/
-│   └── runtests.jl                   # Unit tests
-├── data/
-│   ├── raw/                          # Simulated input data
-│   └── output/                       # Analysis results
-├── plots/                            # Generated figures
-├── Project.toml                      # Julia dependencies
-├── Manifest.toml                     # Julia dependency lock file
-└── README.md                         # This file
-```
-
-## Covariate Estimation Methods
-
-| Method | Function | Description |
-|--------|----------|-------------|
-| PCA | `estimate_covariate_pca` | First principal component of predicted breeding values |
-| MDS | `estimate_covariate_mds` | Multidimensional scaling on covariance structure |
-| UMAP | `estimate_covariate_umap` | UMAP with sign-aligned averaging across runs |
-| Random | `estimate_covariate_random` | Random initialization in [-1, 1] |
-| Random Sample | `estimate_covariate_randsample` | Random search maximizing correlation matrix determinant |
-| AOS | `estimate_covariate_aos` | Alternating optimization (PCA-based single step) |
-| Grid Search | `estimate_covariate_gridsearch` | Grid search over log-likelihood |
-| NLopt (global) | `estimate_covariate_nlopt` | NLopt global optimization (GN_MLSL) |
-| NLopt (local) | `estimate_covariate_nlopt_local` | NLopt local refinement (LN_COBYLA) |
-| **Joint REML** | `logllopt` / `fit_reml_joint` | Single-step REML: optimizes x, G, σ²_e simultaneously |
-
-### NLopt Objective Functions
-
-| Objective | Function | Description |
-|-----------|----------|-------------|
-| `:covmatch` | `nlopt_objective_covmatch` | Match implied covariance to observed (variance + correlation) |
-| `:llik` | `nlopt_objective_llik` | Gaussian log-likelihood of group means |
-| `:llik_scales` | `nlopt_objective_llik_scales` | Log-likelihood with explicit genetic/residual scale parameters |
-| `:projection` | `nlopt_objective_projection` | Log-likelihood using projection matrix T = X(X'X)^{-1}X' |
-| `:residual_adj` | `nlopt_objective_residual_adj` | Log-likelihood with residual-adjusted diagonal |
-
-## Using the Module
-
-```julia
-using RandomRegressionCovariates
-
-# Simulate data
-sim = simulate_phenotypes(ngroups=20, order=4, nsamples=100, h2=0.25)
-
-# Fit with true covariates (baseline)
-result = fit_reml(sim.phenotypes, sim.xlocs, 4)
-
-# Estimate covariates iteratively
-x = estimate_covariate_random(20)
-for i in 1:10
-    result = fit_reml(sim.phenotypes, x, 4)
-    a = predict_breeding_values(result.X, result.u)
-    sim.phenotypes.a = a
-    x = estimate_covariate_pca(sim.phenotypes, :a, 20)
-end
-```
-
-## Dependencies
-
-- **Julia 1.12+** with packages in `Project.toml` (CSV, DataFrames, Distributions,
-  UMAP, MultivariateStats, NLopt, Plots, RCall, etc.)
-- **R** with packages: `lme4`, `tidyverse`, `data.table` (required by RCall for REML fitting)
-
-## Method Overview
-
-1. **Simulate** phenotypes from a random regression model with known covariates
-2. **Fit** a random regression model (REML via R's lme4) to predict breeding values
-3. **Infer** the covariate from the predicted breeding values using dimensionality
-   reduction (PCA, MDS, UMAP), random search, or NLopt optimization
-4. **Iterate**: Refit the model with the estimated covariate, re-infer, repeat
-5. **Evaluate**: Compare breeding value accuracy and covariate correlation against truth
-
-### Key Design Decisions
-
-- Covariates are normalized to [-1, 1] for identifiability
-- UMAP sign flipping is handled by averaging with alignment across iterations
-- The module separates simulation, model fitting, and covariate estimation for reusability
-- NLopt provides global optimization with multiple objective function options
-
-## Known Challenges
-
-- Only accounts for correlation structure, not variance sizes
-- Similar variances may make polynomial terms less important when |x| < 1
-- Would be more realistic to simulate from a true multi-trait model
-- Covariate sign can flip between iterations (handled by alignment)
+`test/runtests.jl` simulates small data sets and checks that GEM and DMU agree
+for each model. It is skipped when DMU or Rscript is not available
+(`GEMBENCH_DMU_PATH_PREPEND` adds a folder to PATH for DMU).

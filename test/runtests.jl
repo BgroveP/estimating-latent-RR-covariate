@@ -1,328 +1,88 @@
-using RandomRegressionCovariates
+# Checks that GEM and DMU fit the same models: small data sets are simulated
+# with AlphaSimR, every model is fitted by both programs, and the predictions
+# and (co)variances are compared.
+#
+#   julia --project=. -e 'using Pkg; Pkg.test()'
+#
+# Skipped when Rscript or DMU is missing. GEMBENCH_DMU_PATH_PREPEND adds folders
+# (separated by the PATH separator) to PATH for DMU, e.g. for a runtime library.
+
+using GEMBench
+using JSON
 using Test
-using LinearAlgebra
-using Statistics
-using Random
-using DataFrames
 
-@testset "RandomRegressionCovariates" begin
+const ROOT = dirname(@__DIR__)
+const SIM = joinpath(ROOT, "workflow", "scripts", "simulate.R")
 
-    @testset "Utilities" begin
-        # cov2cor
-        K = [4.0 2.0; 2.0 9.0]
-        R = cov2cor(K)
-        @test R[1,1] ≈ 1.0
-        @test R[2,2] ≈ 1.0
-        @test R[1,2] ≈ R[2,1] ≈ 2.0 / sqrt(4.0 * 9.0)
+const BASE = Dict(
+    "n_founders" => 100, "n_chr" => 5, "seg_sites" => 500, "n_snp_per_chr" => 200,
+    "n_qtl_per_chr" => 50, "n_gen" => 3, "n_per_gen" => 200, "n_gen_pheno" => 2, "n_gen_geno" => 3,
+    "n_env" => 1, "order_true" => 2, "coef_decay" => 0.5, "nugget" => 0.05, "records_per_ind" => 1,
+    "h2" => 0.3, "n_herds" => 5, "var_herd" => 0.2, "sex_effect" => 0.5, "var_env_mean" => 1.0,
+    "n_envcov_informative" => 5, "n_envcov_noise" => 5, "envcov_noise_sd" => 0.3)
 
-        # normalize_covariate
-        x = [3.0, 1.0, 2.0, 5.0]
-        xn = normalize_covariate(x)
-        @test minimum(xn) ≈ -1.0
-        @test maximum(xn) ≈ 1.0
+function simulate(dir, overrides; seed = 1)
+    p = merge(BASE, overrides)
+    run(pipeline(`Rscript $SIM --params $(JSON.json(p)) --seed $seed --out $dir`; stdout = devnull))
+    return load_dataset(dir)
+end
 
-        # polynomial_design
-        xd = [0.0, 1.0, 2.0]
-        X = polynomial_design(xd, 3)
-        @test X[:, 1] == [1.0, 1.0, 1.0]
-        @test X[:, 2] == [0.0, 1.0, 2.0]
-        @test X[:, 3] == [0.0, 1.0, 4.0]
+dmu_prepend() = filter(!isempty, split(get(ENV, "GEMBENCH_DMU_PATH_PREPEND", ""), Sys.iswindows() ? ';' : ':'))
 
-        # expand_covariate
-        xe = expand_covariate([0.5, -0.5], 3)
-        @test length(xe) == 6
-        @test xe[1:3] == [0.5, 0.5, 0.5]
-        @test xe[4:6] == [-0.5, -0.5, -0.5]
+function have_dmu()
+    Sys.which("dmu1") !== nothing && return true
+    return any(isfile(joinpath(d, Sys.iswindows() ? "dmu1.exe" : "dmu1")) for d in dmu_prepend())
+end
 
-        # safe_inv
-        M = [1.0 0.0; 0.0 1.0]
-        @test safe_inv(M) ≈ I
-        M_bad = [0.0 0.0; 0.0 0.0]
-        @test safe_inv(M_bad) ≈ I
-
-        # check_singular
-        @test !check_singular(M)
-        @test check_singular(M_bad)
+@testset "GEMBench" begin
+    @testset "covariates" begin
+        @test GEMBench.scale_covariate([2.0, 4.0, 3.0]) ≈ [-1.0, 1.0, 0.0]
+        Φ = GEMBench.GEM.legendre([0.3], 2)
+        @test Φ[1, 1] ≈ GEMBench.PHI0
     end
 
-    @testset "Simulation" begin
-        rng = MersenneTwister(42)
-
-        # simulate_genetic_covariance
-        corP, covP = simulate_genetic_covariance(4; rng=rng)
-        @test size(corP) == (4, 4)
-        @test size(covP) == (4, 4)
-        @test all(diag(corP) .≈ 1.0)
-        @test issymmetric(covP)
-
-        # simulate_covariates
-        xlocs = simulate_covariates(10; rng=rng)
-        @test length(xlocs) == 10
-        @test xlocs[1] == -1.0
-        @test xlocs[end] == 1.0
-        @test all(-1.0 .<= xlocs .<= 1.0)
-
-        # simulate_phenotypes
-        sim = simulate_phenotypes(ngroups=5, order=4, nsamples=20, h2=0.3; rng=rng)
-        @test nrow(sim.phenotypes) == 100
-        @test length(sim.xlocs) == 5
-        @test size(sim.u) == (4, 20)
-        @test sim.ngroups == 5
-        @test sim.nsamples == 20
-        @test sim.order == 4
-        @test sim.h2 == 0.3
-        @test all(in.(unique(sim.phenotypes.group), Ref(1:5)))
+    if Sys.which("Rscript") === nothing || !have_dmu()
+        @warn "Rscript or DMU not found: GEM vs DMU tests skipped"
+        return
     end
+    dmu = (; path_prepend = String.(dmu_prepend()), threads = 1)
 
-    @testset "Simulation roundtrip" begin
-        rng = MersenneTwister(99)
-        sim = simulate_phenotypes(ngroups=5, order=3, nsamples=10, h2=0.25; rng=rng)
+    mktempdir() do tmp
+        single = simulate(joinpath(tmp, "single"), Dict("n_env" => 1, "records_per_ind" => 1))
+        multi = simulate(joinpath(tmp, "multi"), Dict("n_env" => 6, "records_per_ind" => 3); seed = 2)
 
-        tmpdir = mktempdir()
-        write_simulation(sim; data_dir=tmpdir)
-        @test isfile(joinpath(tmpdir, "phenotypes.csv"))
-        @test isfile(joinpath(tmpdir, "correlations.csv"))
-        @test isfile(joinpath(tmpdir, "xlocs.csv"))
-        @test isfile(joinpath(tmpdir, "u.csv"))
-
-        data = read_simulation(tmpdir)
-        @test nrow(data.phenotypes) == nrow(sim.phenotypes)
-        @test length(data.truex) == length(sim.xlocs)
-        @test size(data.trueu) == reverse(size(sim.u))
-        @test data.corP ≈ sim.corP
-    end
-
-    @testset "Model utilities (no R required)" begin
-        rng = MersenneTwister(7)
-        sim = simulate_phenotypes(ngroups=5, order=4, nsamples=20, h2=0.25; rng=rng)
-
-        # prepare_design
-        X, phen_prepared = prepare_design(sim.phenotypes, sim.xlocs, 4)
-        @test size(X, 2) == 4
-        @test size(X, 1) == nrow(sim.phenotypes)
-        @test X[1, 1] ≈ 1.0  # intercept
-        @test X[1, 2] ≈ sim.xlocs[1]  # first covariate for first obs
-
-        # predict_breeding_values
-        a = predict_breeding_values(X, sim.u)
-        @test length(a) == nrow(sim.phenotypes)
-
-        # compute_accuracy
-        @test compute_accuracy(a, a) ≈ 1.0
-
-        # compute_covariate_accuracy
-        @test compute_covariate_accuracy(sim.xlocs, sim.xlocs) ≈ 1.0
-        @test compute_covariate_accuracy(sim.xlocs, -sim.xlocs) ≈ 1.0  # abs correlation
-    end
-
-    @testset "Covariate estimation (no R required)" begin
-        rng = MersenneTwister(123)
-        sim = simulate_phenotypes(ngroups=8, order=4, nsamples=30, h2=0.25; rng=rng)
-
-        # Create a phenotype DataFrame with breeding values for covariate estimation
-        Xtrue, _ = prepare_design(sim.phenotypes, sim.xlocs, 4)
-        atrue = predict_breeding_values(Xtrue, sim.u)
-        phen_a = copy(sim.phenotypes)
-        phen_a.a = atrue
-
-        # estimate_covariate_random
-        x_rand = estimate_covariate_random(8; rng=rng)
-        @test length(x_rand) == 8
-        @test all(-1.0 .<= x_rand .<= 1.0)
-
-        # estimate_covariate_pca
-        x_pca = estimate_covariate_pca(phen_a, :a, 8)
-        @test length(x_pca) == 8
-        @test minimum(x_pca) ≈ -1.0
-        @test maximum(x_pca) ≈ 1.0
-
-        # estimate_covariate_randsample
-        x_rs = estimate_covariate_randsample(phen_a, :a, 4, 8; n_inner=100, rng=rng)
-        @test length(x_rs) == 8
-        @test minimum(x_rs) ≈ -1.0
-        @test maximum(x_rs) ≈ 1.0
-
-        # estimate_covariate_aos
-        x_aos = estimate_covariate_aos(phen_a, :a, 4, 8; rng=rng)
-        @test length(x_aos) == 8
-
-        # Correlation with true covariates should be positive for good methods
-        @test abs(cor(sim.xlocs, x_pca)) > 0.3
-    end
-
-    @testset "NLopt objectives" begin
-        rng = MersenneTwister(55)
-        sim = simulate_phenotypes(ngroups=6, order=3, nsamples=20, h2=0.25; rng=rng)
-
-        # Compute K and r from the true breeding values
-        Xtrue, _ = prepare_design(sim.phenotypes, sim.xlocs, 3)
-        atrue = predict_breeding_values(Xtrue, sim.u)
-        phen_a = copy(sim.phenotypes)
-        phen_a.a = atrue
-
-        Z = Array(unstack(phen_a[:, [:individual, :group, :a]], :group, :a)[:, 2:end])
-        K = cov(Z)
-        r = combine(groupby(sim.phenotypes, :group), :y => mean => :y).y
-
-        x_test = copy(sim.xlocs)
-
-        # Test that objectives return finite values for valid input
-        @test isfinite(nlopt_objective_covmatch(x_test, K, 3))
-        @test isfinite(nlopt_objective_llik(x_test, K, r, 3))
-        @test isfinite(nlopt_objective_projection(x_test, K, r, 3))
-        @test isfinite(nlopt_objective_residual_adj(x_test, K, r, 3))
-
-        # Test with scale parameters
-        x_scales = vcat(x_test, [1.0, 1.0])
-        @test isfinite(nlopt_objective_llik_scales(x_scales, K, r, 3))
-
-        # Test that singular inputs return Inf
-        x_bad = fill(0.0, 6)
-        @test nlopt_objective_covmatch(x_bad, K, 3) == Inf
-    end
-
-    @testset "Unflip and average" begin
-        # Create a simple iteration matrix
-        avgx = rand(5, 10)
-        # Flip some columns
-        avgx[:, 6:end] .*= -1
-
-        x_avg = average_covariate(avgx, 10; last_n=5)
-        @test length(x_avg) == 5
-        @test minimum(x_avg) ≈ -1.0
-        @test maximum(x_avg) ≈ 1.0
-    end
-
-    @testset "Joint REML: PhenotypeMatrix" begin
-        rng = MersenneTwister(42)
-        sim = simulate_phenotypes(ngroups=5, order=3, nsamples=10, h2=0.3; rng=rng)
-
-        pm = build_phenotype_matrix(sim.phenotypes, :y)
-        @test pm.ngroups == 5
-        @test pm.nsamples == 10
-        @test size(pm.Y) == (5, 10)
-        @test size(pm.YtY) == (5, 5)
-        @test length(pm.s) == 5
-        # Group sums should match
-        for (j, g) in enumerate(pm.group_labels)
-            @test pm.s[j] ≈ sum(sim.phenotypes.y[sim.phenotypes.group .== g])
+        # (data, model, mode, relationship used for prediction); reml always
+        # estimates with A; reml + G then predicts with G
+        cases = [(single, "am", "blup", "A"), (single, "am", "reml", "A"), (single, "am", "pcg", "A"),
+                 (single, "gblup", "blup", "G"), (single, "gblup", "reml", "G"),
+                 (multi, "rr", "blup", "A"), (multi, "rr", "reml", "A"), (multi, "rr", "reml", "G"),
+                 (multi, "rr", "pcg", "A"),
+                 (multi, "across", "blup", "A"), (multi, "across", "reml", "A"),
+                 (multi, "mt", "blup", "A"), (multi, "mt", "pcg", "A")]
+        for (ds, model, mode, rel) in cases
+            @testset "$model $mode $rel" begin
+                spec(sw) = MethodSpec(name = sw, software = sw, model = model, mode = mode,
+                                      relationship = rel, warmup = false)
+                a = fit_method(ds, spec("gem"); rethrow_errors = true)
+                b = fit_method(ds, spec("dmu"); dmu, rethrow_errors = true)
+                c = compare_fits(a, b)
+                if mode in ("blup", "pcg")
+                    @test c.cor_pred > 0.99999
+                    @test c.maxabs_pred < 1e-3
+                else
+                    @test c.cor_pred > 0.999
+                    @test c.reldiff_envcov < 1e-2
+                    @test c.reldiff_sigma2e < 1e-2
+                end
+                if mode == "pcg"   # PCG vs the direct solver
+                    d = fit_method(ds, MethodSpec(name = "direct", software = "gem", model = model,
+                                                  mode = "blup", relationship = rel, warmup = false);
+                                   rethrow_errors = true)
+                    @test compare_fits(a, d).maxabs_pred < 1e-4
+                end
+                ev = evaluate(ds, a)
+                @test all(isfinite, ev.acc_global)
+            end
         end
     end
-
-    @testset "Joint REML: parameter packing" begin
-        ngroups, o = 5, 3
-        x = normalize_covariate(rand(ngroups))
-        L = [1.0 0.0 0.0; 0.5 1.5 0.0; -0.3 0.2 2.0]
-        G = L * L'
-        log_s2e = log(0.5)
-
-        params = pack_params(x, L, log_s2e, ngroups, o)
-        @test length(params) == n_params(ngroups, o)
-
-        x2, L2, log_s2e2 = unpack_params(params, ngroups, o)
-        @test x2 ≈ x atol=1e-10
-        @test L2 ≈ L atol=1e-10
-        @test log_s2e2 ≈ log_s2e atol=1e-10
-    end
-
-    @testset "Joint REML: nll is finite and positive" begin
-        rng = MersenneTwister(42)
-        sim = simulate_phenotypes(ngroups=5, order=3, nsamples=20, h2=0.3; rng=rng)
-        pm = build_phenotype_matrix(sim.phenotypes, :y)
-        o = 3
-        ngroups = pm.ngroups
-
-        # Use true x and reasonable variance components
-        x0 = normalize_covariate(sim.xlocs)
-        G0 = sim.covP[1:o, 1:o]
-        # Use a larger residual variance to ensure V is PD
-        sigma2_e0 = var(sim.phenotypes.y)
-        L0 = cholesky(Symmetric(G0)).L
-
-        params0 = pack_params(x0, L0, log(sigma2_e0), ngroups, o)
-        nll = reml_nll(params0, pm, o)
-        @test isfinite(nll)
-        @test nll > 0
-
-        # nll with extreme parameters should be Inf (non-PD V)
-        params_bad = copy(params0)
-        params_bad[end] = -50.0  # extremely small sigma2_e → V may not be PD
-        nll_bad = reml_nll(params_bad, pm, o)
-        @test nll_bad == Inf || nll_bad > nll
-    end
-
-    @testset "Joint REML: predict_blup" begin
-        rng = MersenneTwister(42)
-        sim = simulate_phenotypes(ngroups=5, order=3, nsamples=20, h2=0.3; rng=rng)
-        pm = build_phenotype_matrix(sim.phenotypes, :y)
-        o = 3
-        ngroups = pm.ngroups
-
-        x0 = normalize_covariate(sim.xlocs)
-        G0 = sim.covP[1:o, 1:o]
-        sigma2_e0 = var(sim.phenotypes.y)
-        L0 = cholesky(Symmetric(G0)).L
-        params0 = pack_params(x0, L0, log(sigma2_e0), ngroups, o)
-
-        pred = predict_blup(params0, pm, o)
-        @test size(pred.u) == (o, pm.nsamples)
-        @test size(pred.a) == (ngroups, pm.nsamples)
-        @test length(pred.beta) == ngroups
-        @test size(pred.residuals) == (ngroups, pm.nsamples)
-        @test pred.x ≈ x0 atol=1e-10
-
-        # beta should be group means
-        @test pred.beta ≈ pm.s ./ pm.nsamples
-    end
-
-    @testset "Joint REML: fit_reml_joint (small, fast)" begin
-        rng = MersenneTwister(42)
-        sim = simulate_phenotypes(ngroups=5, order=3, nsamples=20, h2=0.3; rng=rng)
-
-        # Use true x as starting point for speed
-        result = fit_reml_joint(
-            sim.phenotypes, :y, 3;
-            x0 = sim.xlocs,
-            n_alternations = 3,
-            n_starts = 1,
-            inner_maxtime = 5.0,
-            outer_maxtime = 5.0,
-            x_global = false,
-            verbose = false
-        )
-
-        @test isfinite(result.nll)
-        @test length(result.x) == 5
-        @test minimum(result.x) ≈ -1.0 atol=1e-6
-        @test maximum(result.x) ≈ 1.0 atol=1e-6
-        @test size(result.u) == (3, 20)
-        @test size(result.a) == (5, 20)
-        @test size(result.G) == (3, 3)
-        @test result.sigma2_e > 0
-        @test 0 < result.h2 < 1
-
-        # Covariate should be reasonably correlated with truth
-        # (starting from truth, should stay close)
-        cov_acc = compute_covariate_accuracy(sim.xlocs, result.x)
-        @test cov_acc > 0.5
-    end
-
-    @testset "Joint REML: logllopt wrapper" begin
-        rng = MersenneTwister(42)
-        sim = simulate_phenotypes(ngroups=4, order=2, nsamples=15, h2=0.3; rng=rng)
-
-        result = logllopt(sim.phenotypes, :y, 2;
-                         x0 = sim.xlocs,
-                         n_alternations = 3,
-                         n_starts = 1,
-                         inner_maxtime = 5.0,
-                         outer_maxtime = 5.0,
-                         x_global = false,
-                         verbose = false)
-
-        @test isfinite(result.nll)
-        @test length(result.x) == 4
-        @test result.sigma2_e > 0
-    end
-
 end
