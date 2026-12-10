@@ -67,7 +67,8 @@ function fit_dmu(ds::Dataset, spec::MethodSpec; bindir::AbstractString = "", thr
             info["time_predict"] = res.time
         end
         info["time_fit"] = r1.time + (res === r1 ? 0.0 : res.time)
-        info["maxrss_mb"] = max(r1.maxrss, res.maxrss)
+        # peak resident memory of the DMU modules (GNU time, Linux only)
+        info["mem_peak_mb"] = max(r1.maxrss, res.maxrss)
     else
         v = true_variances(ds, spec)
         Gd = spec.model == "rr" ? PHI0^2 .* v.G : v.G
@@ -76,7 +77,7 @@ function fit_dmu(ds::Dataset, spec::MethodSpec; bindir::AbstractString = "", thr
         res = run1(spec.mode == "blup" ? :blup : :pcg, spec.relationship, (Gd, R))
         merge!(info, res.info)
         info["time_fit"] = res.time
-        info["maxrss_mb"] = res.maxrss
+        info["mem_peak_mb"] = res.maxrss
         info["logL"] = NaN
         info["iterations"] = get(res.info, "iterations", 0)
         info["converged"] = get(res.info, "converged", true)

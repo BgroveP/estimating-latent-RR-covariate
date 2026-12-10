@@ -172,18 +172,31 @@ GBLUP through the multitrait code), and limited to `max_n_env: 3`. The GxE
 study uses multitrait models only as the oracle (BLUP with the true
 covariances).
 
-Memory is recorded at two levels:
+Memory is compared as the **peak resident memory during the fit**
+(`mem_peak_mb` in `fits.csv`), measured the same way for both programs:
 
-- **The program itself** (`maxrss_mb` in `fits.csv`). For GEM this is the
-  peak resident memory of the Julia process, which also covers loading the
-  data, building G and the warm-up fit; `mem_alloc_fit_mb` is the memory
-  allocated by the timed fit. For DMU it is the peak resident memory of DMU1
-  and DMUAI/DMU4 (`maxrss_dmu1_mb`, `maxrss_dmu2_mb`). These come from GNU
-  `/usr/bin/time`, so they are only measured on Linux.
-- **The whole job** (`job_max_rss_mb`, `job_cpu_time_s`). These come from
-  Snakemake's `benchmark` files in `results/benchmarks/`, and include child
-  processes. For a DMU job they also include the Julia process that writes
-  DMU's input files.
+- **DMU:** the peak of its modules (DMU1 and DMUAI/DMU4/DMU5, the larger of
+  them; for REML + G over both runs), from GNU `/usr/bin/time`
+  (`maxrss_dmu1_mb`, `maxrss_dmu2_mb` per module).
+- **GEM:** the peak of the Julia process during the timed fit. After the
+  warm-up, garbage is collected, free memory is returned to the system and
+  the process's peak counter is reset (`/proc/self/clear_refs`), so the peak
+  covers the timed fit only, not loading, compilation or the warm-up.
+
+Both are measured on Linux only (NaN elsewhere); `memory.png` shows only
+these measurements. GEM's peak includes the Julia runtime, the loaded
+packages and their compiled code (several hundred MB that do not grow with
+the data). So `fits.csv` also has `mem_before_mb`, GEM's resident memory
+just before the fit, and `mem_fit_mb = mem_peak_mb − mem_before_mb`, what
+the fit itself adds; `memory.png` shows both. Memory freed after the warm-up
+but not returned to the system can be reused by the fit, so `mem_fit_mb` is
+a lower bound. DMU gets G⁻¹ ready-made (computed by GEM), so building G is
+not in either program's peak.
+
+Other columns: `maxrss_mb` (GEM's whole process, including the warm-up),
+`mem_alloc_fit_mb` (bytes GEM allocated during the fit, not a peak), and
+`job_max_rss_mb`, `job_cpu_time_s` from Snakemake's `benchmark` files (the
+whole job; how child processes are counted depends on the platform).
 
 Run time is the wall time of the fit, with the same number of threads for both
 programs: Julia threads for GEM, and `MKL_NUM_THREADS`/`OMP_NUM_THREADS` for

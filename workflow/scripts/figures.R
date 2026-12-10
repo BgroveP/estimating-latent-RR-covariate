@@ -98,27 +98,36 @@ if (nrow(fits) > 0) {
     }
     save(p, "time.png")
   }
-  # memory: the program's own peak (GEM: Julia process; DMU: its modules, Linux
-  # only), else the peak of the whole job from the Snakemake benchmark
-  if (!"maxrss_mb" %in% names(fits)) fits[, maxrss_mb := NA_real_]
-  if (!"job_max_rss_mb" %in% names(fits)) fits[, job_max_rss_mb := NA_real_]
-  fits[, mem_mb := fifelse(is.finite(as.numeric(maxrss_mb)), as.numeric(maxrss_mb),
-                           as.numeric(job_max_rss_mb))]
-  dm <- fits[is.finite(mem_mb) & error == ""]
-  if (nrow(dm) > 0) {
-    if (length(unique(dm$n_animals)) > 1 && all(dm$n_env == 1)) {
-      agg <- dm[, .(mem = median(mem_mb)), by = .(method, software, mode, n_animals)]
+  # memory: peak resident memory during the fit, measured the same way for
+  # both programs (Linux only; no fallback to other measures): GEM's Julia
+  # process during the timed fit, DMU's modules. For GEM also the part above
+  # the memory it held before the fit (Julia runtime, packages, data).
+  for (col in c("mem_peak_mb", "mem_fit_mb")) if (!col %in% names(fits)) fits[, (col) := NA_real_]
+  ml <- rbind(
+    fits[error == "", .(method, software, mode, scenario_label, n_animals, n_env,
+                        measure = "peak during the fit", mem_mb = as.numeric(mem_peak_mb))],
+    fits[error == "" & software == "gem", .(method, software, mode, scenario_label, n_animals, n_env,
+                        measure = "GEM: above memory before the fit", mem_mb = as.numeric(mem_fit_mb))])
+  ml <- ml[is.finite(mem_mb) & mem_mb > 0]
+  if (nrow(ml) == 0) {
+    cat("no memory measurements (they need Linux): memory.png not drawn\n")
+  } else {
+    ml[, measure := factor(measure, c("peak during the fit", "GEM: above memory before the fit"))]
+    if (length(unique(ml$n_animals)) > 1 && all(ml$n_env == 1)) {
+      agg <- ml[, .(mem = median(mem_mb)), by = .(method, software, mode, n_animals, measure)]
       p <- ggplot(agg, aes(n_animals, mem, colour = software, linetype = mode)) +
         geom_line() + geom_point() + scale_x_log10() + scale_y_log10() +
-        labs(x = "Animals in the pedigree", y = "Peak memory (MB, median)",
+        facet_wrap(~measure) +
+        labs(x = "Animals in the pedigree", y = "Memory (MB, median)",
              title = "Peak memory against data size")
     } else {
-      p <- ggplot(dm, aes(method, mem_mb, fill = software)) +
-        geom_boxplot(outlier.size = 0.6) + scale_y_log10() + facet_wrap(~scenario_label) +
-        labs(x = NULL, y = "Peak memory (MB, log scale)", title = "Peak memory per fit") +
+      p <- ggplot(ml, aes(method, mem_mb, fill = software)) +
+        geom_boxplot(outlier.size = 0.6) + scale_y_log10() +
+        facet_grid(measure ~ scenario_label) +
+        labs(x = NULL, y = "Memory (MB, log scale)", title = "Peak memory per fit") +
         theme(axis.text.x = element_text(angle = 50, hjust = 1))
     }
-    save(p, "memory.png")
+    save(p, "memory.png", h = 8)
   }
 
   dx <- fits[!is.na(abs_cor_x)]

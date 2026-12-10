@@ -10,10 +10,15 @@
 # Writes to DIR:
 #   fits.csv       one row per fit: method, run time, memory, log-likelihood,
 #                  convergence, error, scenario parameters, |cor(x, x_true)|.
-#                  Memory: maxrss_mb (GEM: Julia process peak; DMU: peak of
-#                  its modules, Linux only), mem_alloc_fit_mb (GEM: allocated
-#                  by the timed fit), job_max_rss_mb (Snakemake benchmark of
-#                  the whole job)
+#                  Memory (MB, Linux only): mem_peak_mb = peak resident
+#                  memory during the fit, comparable between programs (GEM:
+#                  the Julia process during the timed fit, after the
+#                  warm-up; DMU: its modules, DMU1 and DMUAI/DMU4/DMU5);
+#                  for GEM also mem_before_mb (Julia runtime, packages,
+#                  compiled code, data) and mem_fit_mb = mem_peak_mb -
+#                  mem_before_mb. maxrss_mb: GEM's whole process including
+#                  the warm-up; mem_alloc_fit_mb: bytes GEM allocated;
+#                  job_max_rss_mb: Snakemake benchmark of the whole job
 #   metrics.csv    fits.csv × evaluation set (validation, unobserved, observed):
 #                  accuracy (global and within environment), slope, RMSE
 #   agreement.csv  pairs of fits that should agree (same model, covariate,
@@ -52,6 +57,8 @@ function fit_row(study, scen, rep, fit::FitResult, ds, params)
         "time_reml" => g("time_reml"), "time_predict" => g("time_predict"),
         "logL" => g("logL"), "converged" => g("converged"), "iterations" => g("iterations"),
         "sigma2_e" => g("sigma2_e"), "abs_cor_x" => absx,
+        "mem_peak_mb" => g("mem_peak_mb"), "mem_before_mb" => g("mem_before_mb"),
+        "mem_fit_mb" => g("mem_fit_mb"),
         "maxrss_mb" => g("maxrss_mb"), "mem_alloc_fit_mb" => g("mem_alloc_fit_mb"),
         "maxrss_dmu1_mb" => g("maxrss_dmu1_mb"), "maxrss_dmu2_mb" => g("maxrss_dmu2_mb"),
         "nthreads" => g("nthreads"), "error" => g("error", ""),

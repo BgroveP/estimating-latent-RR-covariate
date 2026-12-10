@@ -178,6 +178,42 @@ function _gem_run(ds::Dataset, spec::MethodSpec, data, cs; warmup::Bool = false)
     end
 end
 
+# ── memory (Linux: /proc) ────────────────────────────────────────────────
+
+"A field of /proc/self/status in MB (VmRSS: resident now, VmHWM: peak), NaN elsewhere."
+function _proc_status_mb(field::AbstractString)
+    Sys.islinux() || return NaN
+    for l in eachline("/proc/self/status")
+        if startswith(l, field * ":")
+            return parse(Float64, split(l)[2]) / 1024     # kB -> MB
+        end
+    end
+    return NaN
+end
+
+"""
+Collect garbage, give free memory back to the system, reset the peak
+resident memory (VmHWM) to the current resident memory and return it (MB).
+NaN where the peak cannot be reset (not Linux).
+"""
+function _release_and_reset_peak!()
+    GC.gc(true)
+    Sys.islinux() || return NaN
+    try
+        ccall(:malloc_trim, Cint, (Csize_t,), 0)
+    catch
+    end
+    try
+        write("/proc/self/clear_refs", "5")               # resets VmHWM
+    catch
+        return NaN
+    end
+    return _proc_status_mb("VmRSS")
+end
+
+"Peak resident memory (MB) since the last reset, NaN where unavailable."
+_peak_rss_mb() = _proc_status_mb("VmHWM")
+
 """
     fit_gem(ds, spec) -> FitResult
 
@@ -205,13 +241,27 @@ function fit_gem(ds::Dataset, spec::MethodSpec)
         end
     end
 
+    # memory of the timed fit, comparable with DMU's (peak resident memory of
+    # its modules): free what the warm-up left, note the resident memory, and
+    # reset the process's peak so that it covers the timed fit only (Linux)
+    rss_before = _release_and_reset_peak!()
     r = _gem_run(ds, spec, data, cs)
+    peak = _peak_rss_mb()
     pred, info = gem_extract(ds, spec, r)
     info["time_fit"] = r.t_est + r.t_pred
     info["time_reml"] = spec.mode == "reml" ? r.t_est : 0.0
     info["time_predict"] = r.t_pred
-    # memory: bytes allocated by the timed fit(s), and the peak resident memory
-    # of the Julia process so far (includes loading, G and the warm-up fit)
+    # memory (MB):
+    #   mem_peak_mb    peak resident memory during the timed fit: what the
+    #                  program needs, as DMU's mem_peak_mb (Linux only)
+    #   mem_before_mb  resident before the fit: Julia runtime, packages,
+    #                  compiled code, data and relationship matrices
+    #   mem_fit_mb     mem_peak_mb - mem_before_mb: what the fit itself adds
+    #   maxrss_mb      peak of the whole Julia process (incl. the warm-up)
+    #   mem_alloc_fit_mb  bytes allocated by the timed fit (not a peak)
+    info["mem_peak_mb"] = peak
+    info["mem_before_mb"] = rss_before
+    info["mem_fit_mb"] = peak - rss_before
     info["mem_alloc_fit_mb"] = r.bytes / 2^20
     info["maxrss_mb"] = Sys.maxrss() / 2^20
     info["time_warmup"] = t_warm
