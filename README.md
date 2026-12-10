@@ -195,18 +195,23 @@ of DMU's time.
 
 ## Running on GenomeDK
 
-1. Get the code and a Snakemake environment:
+1. Get the code and create the conda environment with Snakemake and Julia:
 
    ```sh
-   git clone <this repository> && cd <repository>
+   git clone https://github.com/BgroveP/estimating-latent-RR-covariate
+   cd estimating-latent-RR-covariate
    conda env create -f workflow/envs/snakemake.yaml
    conda activate gembench-snakemake
+   julia --version     # Julia 1.13 from conda-forge
    ```
 
-2. Install Julia (1.11 or later) with juliaup, if it is not there:
-   `curl -fsSL https://install.julialang.org | sh`.
+2. Run everything below from this activated environment. The Slurm jobs
+   inherit it, so they use the conda Julia (`julia: julia` in
+   `config/config.yaml`). The pipeline always runs Julia with `--project=.`,
+   so it uses this repository's `Project.toml`/`Manifest.toml` whatever
+   default project the conda activation sets.
 
-3. Put the Linux DMU binaries (`dmu1`, `dmuai`, `dmu4`) in a folder and set
+3. Put the Linux DMU binaries (`dmu1`, `dmuai`, `dmu4`, `dmu5`) in a folder and set
    `dmu.bindir` in `config/config.yaml`, or put them on PATH.
 
 4. Set `slurm_account` in `profiles/genomedk/config.yaml` to your project.

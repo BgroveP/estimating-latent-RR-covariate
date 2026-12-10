@@ -1,4 +1,6 @@
-# Environment to run the workflow from (on GenomeDK: a login or front-end node):
+# Environment to run the workflow from (on GenomeDK: a login or front-end node).
+# It also provides Julia: Slurm jobs inherit the environment they are
+# submitted from, so the fit jobs use this Julia and its package depot.
 #   conda env create -f workflow/envs/snakemake.yaml
 #   conda activate gembench-snakemake
 name: gembench-snakemake
@@ -10,3 +12,4 @@ dependencies:
   - python >=3.11
   - snakemake >=8
   - snakemake-executor-plugin-slurm
+  - julia =1.13               # the version Manifest.toml was resolved with
