@@ -103,10 +103,13 @@ Modes:
   Cholesky; DMU: DMU4).
 - `pcg`: the same BLUP, solved iteratively (GEM: `solver = :pcg`; DMU: DMU5,
   iteration on data). Used to compare the iterative solvers with each other
-  and with the direct solvers. Pedigree (A) only.
+  and with the direct solvers, with the pedigree (A). GEM's PCG is
+  matrix-free and also works with G.
 
 The `oracle` method is the multitrait BLUP with the true covariances between
-environments (`oracle_G`: the same with G).
+environments. `oracle_G` is the same with G, solved by GEM's PCG: the direct
+solver would hold G₀⁻¹ ⊗ G⁻¹ (n_env² × n_genotyped² values) in memory, which
+is not feasible with 40 environments and 3000 genotyped animals.
 
 Both programs get exactly the same model:
 
@@ -233,7 +236,41 @@ of DMU's time.
    running Snakemake, which needs internet access.
 
 Choose the studies with `studies_to_run`, the replicates and grids in each
-study, and memory and run time per study under `resources`.
+study, and memory and run time per fit job under `resources` (per study) and
+`method_resources` (per method within a study, e.g. the latent-covariate
+fits). The values in `config/config.yaml` are rough estimates for GenomeDK
+with 4 threads per fit:
+
+| study | per fit job | resources |
+|---|---|---|
+| agreement_single, agreement_multi, agreement_mt | 1–10 min (measured at full size: 1–4 min; 3–5 min of it is Julia start-up and compilation) | 1–2 h, 8 GB |
+| scaling (up to 100,000 animals) | minutes to < 1 h | 4 h, 32 GB |
+| gxe: across, rr, oracle_G | minutes to ~1 h at 40 environments | 8 h, 16 GB |
+| gxe: oracle (40-trait BLUP, direct, A) | up to a few hours | 12 h, 32 GB |
+| gxe: gem_latent, gem_latent_G (40 covariates, 5 starts) | several hours (a guess) | 48 h, 32 GB |
+
+A fit that runs out of time is stopped at 90% of its `runtime` and recorded as
+failed, so the rest of the study still finishes. To see what has not
+finished (it can run while the pipeline runs):
+
+```sh
+snakemake status --cores 1 --nolock
+```
+
+It prints per study how many fits are `done`, `timeout`, `failed`,
+`started` (log but no result: still running, or killed by Slurm, e.g. out
+of memory) and `missing`, and per method the resources they had. Details go
+to `results/status/unfinished.tsv`, and the timed-out and failed fits to
+`results/status/rerun.txt`. To rerun only those, raise their `runtime` or
+`mem_mb` (e.g. under `method_resources`), then:
+
+```sh
+snakemake --profile profiles/genomedk --rerun-triggers mtime \
+          --forcerun $(cat results/status/rerun.txt)
+```
+
+(`--rerun-triggers mtime` stops Snakemake from rerunning finished fits whose
+resources changed.)
 
 ## Running locally
 

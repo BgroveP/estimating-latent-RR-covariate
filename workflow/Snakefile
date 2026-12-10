@@ -4,6 +4,7 @@
 #   snakemake --cores 8 --use-conda                # run locally
 #   snakemake --profile profiles/genomedk          # run on GenomeDK (Slurm)
 #   snakemake --configfile config/test.yaml ...    # small test run
+#   snakemake status --cores 1 --nolock            # report unfinished fits
 #
 # Layout:
 #   data/{study}/{scenario}/rep{rep}/               simulated data (AlphaSimR)
@@ -26,6 +27,7 @@ include: "rules/common.smk"
 include: "rules/simulate.smk"
 include: "rules/fit.smk"
 include: "rules/report.smk"
+include: "rules/status.smk"
 
 
 rule all:

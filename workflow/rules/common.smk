@@ -68,8 +68,15 @@ def fit_outputs(study):
     return [f"results/fits/{study}/{scen}/rep{rep}/{m}/fit.json" for scen, rep, m in fits(study)]
 
 
-def study_resources(study, key, default):
-    return STUDIES[study].get("resources", {}).get(key, default)
+def study_resources(study, key, default, method=None):
+    """Resource of a fit job: the study's `method_resources` for the method,
+    else the study's `resources`, else `default`."""
+    st = STUDIES[study]
+    if method is not None:
+        mr = st.get("method_resources", {}).get(method, {})
+        if key in mr:
+            return mr[key]
+    return st.get("resources", {}).get(key, default)
 
 
 wildcard_constraints:

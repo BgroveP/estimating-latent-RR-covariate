@@ -27,7 +27,8 @@ A method = software + model + mode + relationship matrix (+ options).
     * `"blup"`: BLUP with the TRUE variances of the simulation, solved directly
       (GEM: sparse Cholesky; DMU: DMU4). `mt` + `blup` is the oracle.
     * `"pcg"`: as `blup`, solved by preconditioned conjugate gradients
-      (GEM: `solver = :pcg`; DMU: DMU5, iteration on data)
+      (GEM: `solver = :pcg`, matrix-free, also with G; DMU: DMU5, iteration
+      on data, pedigree only)
 - `relationship`: the relationship matrix used to PREDICT breeding values,
   `"A"` (pedigree, the default) or `"G"` (genomic). Parameters are never
   estimated with genomic information: `reml` always estimates with A; with
@@ -70,8 +71,8 @@ function validate(s::MethodSpec)
     s.relationship in ("A", "G") || error("$(s.name): relationship must be A or G, got $(s.relationship)")
     s.model == "am" && s.relationship != "A" && error("$(s.name): model am uses the pedigree (A)")
     s.model == "gblup" && s.relationship != "G" && error("$(s.name): model gblup uses G")
-    s.mode == "pcg" && s.relationship == "G" &&
-        error("$(s.name): pcg is compared on pedigree models (DMU5 iterates on the pedigree); use relationship A")
+    s.mode == "pcg" && s.relationship == "G" && s.software == "dmu" &&
+        error("$(s.name): DMU's PCG (DMU5) is only run with the pedigree; use relationship A")
     s.model == "latent" && s.software != "gem" && error("$(s.name): only GEM estimates latent covariates")
     s.model == "latent" && s.mode != "reml" && error("$(s.name): latent covariates need mode reml")
     return s

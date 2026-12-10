@@ -88,7 +88,9 @@ methods:
   gem_across_reml:   {software: gem, model: across, mode: reml}
   dmu_across_reml:   {software: dmu, model: across, mode: reml}
   oracle:            {software: gem, model: mt, mode: blup}                  # true covariances, A
-  oracle_G:          {software: gem, model: mt, mode: blup, relationship: G} # true covariances, G
+  # with G, PCG: GEM's PCG applies G⁻¹ as an operator, while the direct solver
+  # would hold G0⁻¹ ⊗ G⁻¹ (n_env² × n_genotyped² values) in memory
+  oracle_G:          {software: gem, model: mt, mode: pcg, relationship: G}  # true covariances, G
 
 # ── Studies ──────────────────────────────────────────────────────────────
 studies:
@@ -99,7 +101,12 @@ studies:
     fixed: {n_env: 1, n_per_gen: 1000}
     methods: [gem_am_reml, dmu_am_reml, gem_am_blup, dmu_am_blup, gem_am_pcg, dmu_am_pcg,
               gem_gblup_reml, dmu_gblup_reml, gem_gblup_blup, dmu_gblup_blup]
-    resources: {mem_mb: 8000, runtime: 60}
+    # resources per fit job (runtime in minutes, mem_mb in MB). Rough
+    # estimates for GenomeDK with 4 threads; they include 3-5 min of Julia
+    # start-up and compilation. Measured at full size: GEM and DMU fits of
+    # the agreement studies take 1-4 min per job, GEM's peak memory is below
+    # 4 GB. `method_resources` overrides them for single methods.
+    resources: {mem_mb: 8000, runtime: 60}       # est. < 10 min per job
 
   agreement_multi:
     replicates: 5
@@ -107,7 +114,7 @@ studies:
     methods: [gem_rr_true_reml, dmu_rr_true_reml, gem_rr_true_reml_G, dmu_rr_true_reml_G,
               gem_rr_true_blup, dmu_rr_true_blup, gem_rr_true_pcg, dmu_rr_true_pcg,
               gem_mt_blup, dmu_mt_blup, gem_mt_pcg, dmu_mt_pcg, gem_across_reml, dmu_across_reml]
-    resources: {mem_mb: 8000, runtime: 240}
+    resources: {mem_mb: 8000, runtime: 120}      # measured 1-4 min per job
 
   # Multitrait REML with 1, 2 and 3 traits (one per environment; 1 trait is
   # GBLUP through the multitrait code). Animals are recorded in every
@@ -118,7 +125,7 @@ studies:
     grid:
       n_env: [1, 2, 3]
     methods: [gem_mt_reml, dmu_mt_reml, gem_mt_blup, dmu_mt_blup]
-    resources: {mem_mb: 8000, runtime: 240}
+    resources: {mem_mb: 8000, runtime: 120}      # measured 1-3 min per job (3 traits)
 
   # GxE prediction: GEM with estimated covariates against the alternatives
   # that standard software can fit. Parameters are estimated with the
@@ -131,7 +138,14 @@ studies:
       n_envcov_noise: [0, 30]
     methods: [gem_latent, gem_latent_G, gem_rr_pca_reml, dmu_rr_pca_reml, gem_rr_pca_reml_G,
               gem_rr_true_reml, dmu_rr_true_reml, gem_across_reml, dmu_across_reml, oracle, oracle_G]
-    resources: {mem_mb: 16000, runtime: 720}
+    # est.: across/rr REML minutes to ~1 h at 40 environments; oracle (40-trait
+    # BLUP, direct, A) up to a few hours and ~10-20 GB; latent covariates
+    # (40 covariates, 5 starts) are the slowest, guessed at several hours
+    resources: {mem_mb: 16000, runtime: 480}
+    method_resources:
+      gem_latent:   {mem_mb: 32000, runtime: 2880}
+      gem_latent_G: {mem_mb: 32000, runtime: 2880}
+      oracle:       {mem_mb: 32000, runtime: 720}
 
   # Run time and memory as the data grow (pedigree animal model)
   scaling:
@@ -140,4 +154,4 @@ studies:
     grid:
       n_per_gen: [1000, 5000, 20000]     # animals = (n_gen + 1) × n_per_gen
     methods: [gem_am_reml, dmu_am_reml, gem_am_blup, dmu_am_blup, gem_am_pcg, dmu_am_pcg]
-    resources: {mem_mb: 32000, runtime: 720}
+    resources: {mem_mb: 32000, runtime: 240}     # est. < 1 h per job at 100,000 animals
