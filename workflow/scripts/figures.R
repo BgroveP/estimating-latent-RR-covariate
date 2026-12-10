@@ -26,7 +26,10 @@ dir.create(out, recursive = TRUE, showWarnings = FALSE)
 read <- function(f) {
   p <- file.path(sdir, f)
   if (!file.exists(p) || file.size(p) == 0) return(data.table())
-  fread(p)
+  d <- fread(p)
+  # an all-empty error column (no failed fits) is read as NA, not ""
+  if ("error" %in% names(d)) d[, error := fifelse(is.na(error), "", as.character(error))]
+  d
 }
 metrics   <- read("metrics.csv")
 fits      <- read("fits.csv")
