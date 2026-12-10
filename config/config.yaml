@@ -9,7 +9,7 @@ julia: julia              # Julia executable (1.11 or later)
 rscript: Rscript          # Rscript with AlphaSimR, data.table, jsonlite, ggplot2
 threads: 4                # threads per fit: Julia threads for GEM, MKL/OMP threads for DMU
 dmu:
-  bindir: ""              # folder with dmu1, dmuai and dmu4; "" = found on PATH
+  bindir: "/faststorage/project/QGG_softwares/opt/ghpc/dmu/dmuv6/current/bin"              # folder with dmu1, dmuai and dmu4; "" = found on PATH
   path_prepend: []        # folders put first on PATH when DMU runs (e.g. a runtime library)
   workdir: ""             # where DMU's working directories go; "" = $TMPDIR / system temp
 
