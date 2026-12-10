@@ -225,8 +225,12 @@ of DMU's time.
    ```
 
    The first job (`julia_setup`) installs GEM.jl from GitHub and precompiles
-   the Julia environment. The R environment (AlphaSimR, data.table,
-   jsonlite, ggplot2) is built by conda from `workflow/envs/r.yaml`.
+   the Julia environment. The R environment (data.table, jsonlite, ggplot2
+   and AlphaSimR's dependencies) is built by conda from
+   `workflow/envs/r.yaml`. AlphaSimR is not on conda-forge or bioconda, so
+   `workflow/envs/r.post-deploy.sh` then installs it from CRAN (version
+   2.1.0, compiled with the conda compilers). Both happen once, on the node
+   running Snakemake, which needs internet access.
 
 Choose the studies with `studies_to_run`, the replicates and grids in each
 study, and memory and run time per study under `resources`.

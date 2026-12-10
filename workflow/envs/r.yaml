@@ -1,9 +1,19 @@
+# R environment for the simulation (AlphaSimR) and the figures.
+# AlphaSimR is not on conda-forge or bioconda: r.post-deploy.sh installs it
+# from CRAN, compiled with the conda compilers against the dependencies below.
 channels:
   - conda-forge
   - nodefaults
 dependencies:
   - r-base >=4.3
-  - r-alphasimr >=1.5
+  - compilers            # C/C++ compilers for building AlphaSimR
+  - make
+  - r-rcpp
+  - r-rcpparmadillo
+  - r-bh
+  - r-r6
+  - r-rdpack
+  - r-remotes
   - r-data.table
   - r-jsonlite
   - r-ggplot2
