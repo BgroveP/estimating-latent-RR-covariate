@@ -52,8 +52,8 @@ rule status:
                 count[state] += 1
                 if state != "done":
                     rows.append((study, scen, rep, m, state,
-                                 study_resources(study, "runtime", 120, m),
-                                 study_resources(study, "mem_mb", 8000, m),
+                                 study_resources(study, "runtime", 120, m, scen),
+                                 study_resources(study, "mem_mb", 8000, m, scen),
                                  log, msg, path))
             total = sum(count.values())
             print(f"{study:18s} {total:6d} " + " ".join(f"{count[s]:8d}" for s in states))

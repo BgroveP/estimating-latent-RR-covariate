@@ -5,6 +5,7 @@
 # Needs snakemake >= 8 and snakemake-executor-plugin-slurm (see
 # workflow/envs/snakemake.yaml). Set slurm_account to your GenomeDK project.
 executor: slurm
+slurm-jobname-prefix: GEM      # Slurm job names are GEM_<run id>
 jobs: 200
 use-conda: true
 conda-prefix: .snakemake/conda

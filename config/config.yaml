@@ -13,6 +13,7 @@ dmu:
   path_prepend: []        # folders put first on PATH when DMU runs (e.g. a runtime library)
   workdir: ""             # where DMU's working directories go; "" = $TMPDIR / system temp
 
+max_mem_mb: 150000        # fits whose mem_mb (below) is larger are left out; retries stay below it
 seed_base: 20260000       # seed of replicate r is seed_base + r (same seeds in every scenario)
 studies_to_run: [agreement_single, agreement_multi, agreement_mt, gxe, scaling]
 
@@ -138,14 +139,22 @@ studies:
       n_envcov_noise: [0, 30]
     methods: [gem_latent, gem_latent_G, gem_rr_pca_reml, dmu_rr_pca_reml, gem_rr_pca_reml_G,
               gem_rr_true_reml, dmu_rr_true_reml, gem_across_reml, dmu_across_reml, oracle, oracle_G]
-    # est.: across/rr REML minutes to ~1 h at 40 environments; oracle (40-trait
-    # BLUP, direct, A) up to a few hours and ~10-20 GB; latent covariates
-    # (40 covariates, 5 starts) are the slowest, guessed at several hours
+    # est.: across/rr REML minutes to ~1 h at 40 environments; latent covariates
+    # (40 covariates, 5 starts) are the slowest, guessed at several hours.
+    # oracle (n_env-trait BLUP, direct solver, A): memory grows ~ n_env²;
+    # measured peak 4-10 GB at 10 environments, 20-31 GB at 20 (OOM at 32 GB).
+    # `scenarios` overrides a method's resources in the scenarios whose
+    # name contains the key.
     resources: {mem_mb: 16000, runtime: 480}
     method_resources:
       gem_latent:   {mem_mb: 32000, runtime: 2880}
       gem_latent_G: {mem_mb: 32000, runtime: 2880}
-      oracle:       {mem_mb: 32000, runtime: 720}
+      oracle:
+        mem_mb: 32000
+        runtime: 720
+        scenarios:
+          n_env-20_: {mem_mb: 64000}
+          n_env-40_: {mem_mb: 192000}       # extrapolated (×4 per doubling of n_env): above max_mem_mb, so left out
 
   # Run time and memory as the data grow (pedigree animal model)
   scaling:
@@ -155,3 +164,8 @@ studies:
       n_per_gen: [1000, 5000, 20000]     # animals = (n_gen + 1) × n_per_gen
     methods: [gem_am_reml, dmu_am_reml, gem_am_blup, dmu_am_blup, gem_am_pcg, dmu_am_pcg]
     resources: {mem_mb: 32000, runtime: 240}     # est. < 1 h per job at 100,000 animals
+    # at 100,000 animals GEM's AM REML ran out of 32 GB (3.6 GB at 25,000)
+    # and DMU's AM REML did not finish in 3.6 h (4-5 min at 25,000)
+    method_resources:
+      gem_am_reml: {scenarios: {n_per_gen-20000: {mem_mb: 128000}}}
+      dmu_am_reml: {scenarios: {n_per_gen-20000: {runtime: 2880}}}

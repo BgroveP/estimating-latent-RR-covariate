@@ -240,6 +240,16 @@ of DMU's time.
    snakemake --profile profiles/genomedk
    ```
 
+   or, with `run.sh` (activates the conda environment and runs Snakemake in
+   the background with `nohup`, logging to `logs/snakemake/<date_time>.txt`):
+
+   ```sh
+   ./run.sh -n          # dry run
+   ./run.sh --test      # small test
+   ./run.sh             # everything
+   ./run.sh status      # unfinished fits
+   ```
+
    The first job (`julia_setup`) installs GEM.jl from GitHub and precompiles
    the Julia environment. The R environment (data.table, jsonlite, ggplot2
    and AlphaSimR's dependencies) is built by conda from
@@ -251,15 +261,19 @@ of DMU's time.
 Choose the studies with `studies_to_run`, the replicates and grids in each
 study, and memory and run time per fit job under `resources` (per study) and
 `method_resources` (per method within a study, e.g. the latent-covariate
-fits). The values in `config/config.yaml` are rough estimates for GenomeDK
+fits; its `scenarios` entry overrides them in the scenarios whose name
+contains the key, e.g. `n_env-40_`). Memory doubles on each Slurm retry, so
+a fit killed for lack of memory gets twice as much on its next attempt, up
+to `max_mem_mb` (150 GB); fits whose `mem_mb` is above `max_mem_mb` are
+left out of the study (at present the oracle with 40 environments). The values in `config/config.yaml` are rough estimates for GenomeDK
 with 4 threads per fit:
 
 | study | per fit job | resources |
 |---|---|---|
 | agreement_single, agreement_multi, agreement_mt | 1–10 min (measured at full size: 1–4 min; 3–5 min of it is Julia start-up and compilation) | 1–2 h, 8 GB |
-| scaling (up to 100,000 animals) | minutes to < 1 h | 4 h, 32 GB |
+| scaling (up to 100,000 animals) | minutes to < 1 h; at 100,000: DMU AM REML > 3.6 h, GEM AM REML > 32 GB | 4 h, 32 GB; at 100,000: dmu_am_reml 48 h, gem_am_reml 128 GB |
 | gxe: across, rr, oracle_G | minutes to ~1 h at 40 environments | 8 h, 16 GB |
-| gxe: oracle (40-trait BLUP, direct, A) | up to a few hours | 12 h, 32 GB |
+| gxe: oracle (n_env-trait BLUP, direct, A) | minutes; memory ~ n_env²: 4–10 GB at 10, 20–31 GB at 20 environments | 12 h; 32 / 64 GB at 10 / 20 environments; left out at 40 (~190 GB > `max_mem_mb`) |
 | gxe: gem_latent, gem_latent_G (40 covariates, 5 starts) | several hours (a guess) | 48 h, 32 GB |
 
 A fit that runs out of time is stopped at 90% of its `runtime` and recorded as

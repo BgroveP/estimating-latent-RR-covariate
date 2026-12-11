@@ -31,15 +31,15 @@ rule fit:
         julia=config["julia"],
         # stop the fit a little before the job's time limit, so that a fit that
         # does not finish is recorded as failed instead of blocking the summary
-        limit=lambda w: int(study_resources(w.study, "runtime", 120, w.method) * 60 * 0.9),
+        limit=lambda w: int(study_resources(w.study, "runtime", 120, w.method, w.scenario) * 60 * 0.9),
     threads: config["threads"]
     log:
         "logs/fit/{study}/{scenario}/rep{rep}/{method}.log",
     benchmark:
         "results/benchmarks/{study}/{scenario}/rep{rep}/{method}.tsv"
     resources:
-        mem_mb=lambda w: study_resources(w.study, "mem_mb", 8000, w.method),
-        runtime=lambda w: study_resources(w.study, "runtime", 120, w.method),
+        mem_mb=lambda w, attempt: fit_mem_mb(w.study, w.scenario, w.method, attempt),
+        runtime=lambda w: study_resources(w.study, "runtime", 120, w.method, w.scenario),
     shell:
         """
         set +e

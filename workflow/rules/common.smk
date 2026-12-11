@@ -52,6 +52,22 @@ def applies(method, params):
     return True
 
 
+# fits that would need more memory than this (MB) are left out
+MAX_MEM_MB = config.get("max_mem_mb")
+
+
+def fits_in_memory(study, scenario, method):
+    return MAX_MEM_MB is None or \
+        study_resources(study, "mem_mb", 8000, method, scenario) <= MAX_MEM_MB
+
+
+def fit_mem_mb(study, scenario, method, attempt):
+    """Memory of a fit job: doubled on every retry (an out-of-memory kill by
+    Slurm), but never above `max_mem_mb`."""
+    mem = study_resources(study, "mem_mb", 8000, method, scenario) * 2 ** (attempt - 1)
+    return mem if MAX_MEM_MB is None else min(mem, MAX_MEM_MB)
+
+
 def fits(study):
     """All (scenario, rep, method) of a study."""
     st = STUDIES[study]
@@ -59,7 +75,7 @@ def fits(study):
     for scen, p in SCENARIOS[study].items():
         for rep in range(1, st["replicates"] + 1):
             for m in st["methods"]:
-                if applies(m, p):
+                if applies(m, p) and fits_in_memory(study, scen, m):
                     out.append((scen, rep, m))
     return out
 
@@ -68,12 +84,17 @@ def fit_outputs(study):
     return [f"results/fits/{study}/{scen}/rep{rep}/{m}/fit.json" for scen, rep, m in fits(study)]
 
 
-def study_resources(study, key, default, method=None):
-    """Resource of a fit job: the study's `method_resources` for the method,
+def study_resources(study, key, default, method=None, scenario=None):
+    """Resource of a fit job: the study's `method_resources` for the method
+    (its `scenarios` entry whose name is part of the scenario's name first),
     else the study's `resources`, else `default`."""
     st = STUDIES[study]
     if method is not None:
         mr = st.get("method_resources", {}).get(method, {})
+        if scenario is not None:
+            for pattern, sr in mr.get("scenarios", {}).items():
+                if pattern in scenario and key in sr:
+                    return sr[key]
         if key in mr:
             return mr[key]
     return st.get("resources", {}).get(key, default)
