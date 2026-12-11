@@ -65,9 +65,16 @@ logs/
 - records: animals in the `n_gen_pheno` generations before the last are each
   recorded in `records_per_ind` random environments, with herd, sex and
   environment effects and residual variance set by `h2`;
-- observed environmental covariates: `n_envcov_informative` noisy linear
-  functions of `x` and `n_envcov_noise` pure-noise covariates (used by the
-  PCA approach).
+- observed environmental covariates (think temperature, humidity, soil,
+  precipitation), used by the PCA approach: `n_envcov_informative` relevant
+  and `n_envcov_noise` irrelevant covariates, correlated through
+  `n_envcov_factors` shared factors (`envcov_unique` of each covariate's
+  variance is its own), each on its own scale (log-SD `envcov_log_sd`) and
+  measured with error `envcov_noise_sd`. The latent `x` is a random weighted
+  sum of the true relevant covariates, scaled to [-1, 1]. The PCA covariate
+  is the first principal component of the covariates, either centred only
+  (`pca_cov`: covariance, so covariates with more variance weigh more) or
+  also standardized (`pca_cor`: correlation, all covariates weigh the same).
 
 The last generation is genotyped but has no records: it is the validation set.
 
@@ -82,7 +89,7 @@ matrix:
 |---|---|---|---|
 | `am` | `y = herd + sex + (id\|A)` (pedigree) | ✓ | ✓ |
 | `gblup` | `y = herd + sex + (id\|G)` | ✓ | ✓ (GREL) |
-| `rr` | `y = env + herd + sex + (id\|K\|leg(x,k))`, x known: `true` or `pca` | ✓ | ✓ |
+| `rr` | `y = env + herd + sex + (id\|K\|leg(x,k))`, x known: `true`, `pca_cov` or `pca_cor` | ✓ | ✓ |
 | `latent` | `y = env + herd + sex + (id\|K\|leg(latent(env),k))`, x estimated | ✓ | – |
 | `mt` | one trait per environment, unstructured genetic covariance | ✓ | ✓ |
 | `across` | `y = env + herd + sex + (id\|K)`: no GxE | ✓ | ✓ |

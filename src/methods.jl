@@ -13,8 +13,9 @@ A method = software + model + mode + relationship matrix (+ options).
     * `"gblup"`: single environment, `y = herd + sex + (id|G)` (BLUP only)
     * `"rr"`: random regression on a KNOWN covariate per environment,
       `y = env + herd + sex + (id|K|leg(x, order))`; `covariate` says which:
-      `"true"` (the simulated latent covariate) or `"pca"` (first principal
-      component of the observed environmental covariates)
+      `"true"` (the simulated latent covariate), `"pca_cov"` or `"pca_cor"`
+      (first principal component of the observed environmental covariates,
+      centred only or also standardized)
     * `"latent"`: random regression with the covariate ESTIMATED by REML (GEM only),
       `(id|A|leg(latent(env), order))`, `starts` starting points
     * `"mt"`: multitrait model, one trait per environment, unstructured genetic
@@ -67,7 +68,8 @@ function validate(s::MethodSpec)
     s.software in ("gem", "dmu") || error("$(s.name): software must be gem or dmu, got $(s.software)")
     s.model in MODELS || error("$(s.name): model must be one of $(join(MODELS, ", ")), got $(s.model)")
     s.mode in ("reml", "blup", "pcg") || error("$(s.name): mode must be reml, blup or pcg, got $(s.mode)")
-    s.covariate in ("true", "pca") || error("$(s.name): covariate must be true or pca, got $(s.covariate)")
+    s.covariate in ("true", "pca_cov", "pca_cor") ||
+        error("$(s.name): covariate must be true, pca_cov or pca_cor, got $(s.covariate)")
     s.relationship in ("A", "G") || error("$(s.name): relationship must be A or G, got $(s.relationship)")
     s.model == "am" && s.relationship != "A" && error("$(s.name): model am uses the pedigree (A)")
     s.model == "gblup" && s.relationship != "G" && error("$(s.name): model gblup uses G")
@@ -161,7 +163,8 @@ multienv(spec::MethodSpec) = spec.model in ("rr", "latent", "mt", "across")
 
 "Covariate per environment (on [-1, 1]) for a random regression."
 function env_covariate(ds::Dataset, spec::MethodSpec)
-    spec.covariate == "true" ? true_covariate(ds) : pca_covariate(ds)
+    spec.covariate == "true" && return true_covariate(ds)
+    return pca_covariate(ds; standardize = spec.covariate == "pca_cor")
 end
 
 "Fixed effects in the model: herd and sex when they have more than one level."

@@ -21,7 +21,7 @@
 #   records.csv       rec, id, env, herd, sex, y
 #   truth.csv         id, env, tbv (true genetic value of every animal in every env)
 #   envs.csv          env, x_true, w1..wC (observed environmental covariates;
-#                     the first n_envcov_informative depend on x_true)
+#                     x_true is a weighted sum of the first n_envcov_informative)
 #   G0.csv            true genetic covariance between environments (founders)
 
 suppressPackageStartupMessages({
@@ -52,15 +52,52 @@ legendre <- function(x, k) {
   sweep(P, 2, sqrt((2 * (0:k) + 1) / 2), `*`)
 }
 
-# ── Environments: latent covariate and true genetic covariance ─────────────
+# ── Environments: observed covariates, latent covariate, genetic covariance ─
 g <- p$n_env
 k <- p$order_true
+
+# Observed environmental covariates (only with 3 or more environments), such
+# as temperature, humidity, soil and precipitation. On a unit-variance scale
+# (Z) they are correlated through `n_envcov_factors` shared factors, with a
+# covariate-specific share `envcov_unique` of the variance. The first
+# `n_envcov_informative` are relevant for the trait, the next `n_envcov_noise`
+# are not, but are correlated with the relevant ones through the factors. They
+# are observed with measurement error (SD `envcov_noise_sd` on the Z scale) and
+# each on its own scale (SD log-normal with log-SD `envcov_log_sd`, as for
+# covariates measured in different units); centred, not scaled.
+c_inf <- if (g >= 3) p$n_envcov_informative else 0
+c_noi <- if (g >= 3) p$n_envcov_noise else 0
+n_cov <- c_inf + c_noi
+W <- NULL
+if (n_cov > 0) {
+  n_f <- p$n_envcov_factors
+  u   <- if (n_f > 0) p$envcov_unique else 1
+  Z <- sqrt(u) * matrix(rnorm(g * n_cov), g, n_cov)        # covariate-specific parts
+  if (n_f > 0) {
+    Fac <- matrix(rnorm(g * n_f), g, n_f)                   # factor scores per environment
+    L   <- matrix(rnorm(n_cov * n_f), n_cov, n_f)
+    L   <- L / sqrt(rowSums(L^2))                           # unit-length loadings
+    Z   <- Z + sqrt(1 - u) * Fac %*% t(L)                   # each covariate has variance 1
+  }
+  s <- exp(rnorm(n_cov, sd = p$envcov_log_sd))              # covariate scales
+  W <- sweep(Z + p$envcov_noise_sd * matrix(rnorm(g * n_cov), g, n_cov), 2, s, `*`)
+  W <- scale(W, center = TRUE, scale = FALSE)
+  colnames(W) <- paste0("w", seq_len(n_cov))
+}
+
 if (g == 1) {
   x  <- 0
   G0 <- matrix(1, 1, 1)
 } else {
-  # one environment at each end of [-1, 1], the rest uniform, in random order
-  x <- sample(c(-1, 1, runif(g - 2, -1, 1)))
+  if (c_inf > 0) {
+    # latent covariate: random weighted sum of the true relevant covariates on
+    # the Z scale (so the weights do not depend on units), scaled to [-1, 1]
+    x <- as.vector(Z[, seq_len(c_inf), drop = FALSE] %*% rnorm(c_inf))
+    x <- -1 + 2 * (x - min(x)) / (max(x) - min(x))
+  } else {
+    # one environment at each end of [-1, 1], the rest uniform, in random order
+    x <- sample(c(-1, 1, runif(g - 2, -1, 1)))
+  }
   # coefficient covariance: random correlations, variances decaying with order
   A <- matrix(rnorm((k + 1)^2), k + 1)
   C <- cov2cor(crossprod(A) + diag(k + 1))
@@ -72,21 +109,8 @@ if (g == 1) {
   G0 <- (1 - p$nugget) * G0 + p$nugget * diag(g)  # part not explained by x
 }
 
-# Observed environmental covariates (only with 3 or more environments):
-# informative ones are noisy linear functions of x, the others are pure noise;
-# each standardized
-c_inf <- if (g >= 3) p$n_envcov_informative else 0
-c_noi <- if (g >= 3) p$n_envcov_noise else 0
-W <- NULL
-if (c_inf > 0) W <- cbind(W, matrix(sapply(seq_len(c_inf), function(l) rnorm(1) * x + rnorm(g, sd = p$envcov_noise_sd)), nrow = g))
-if (c_noi > 0) W <- cbind(W, matrix(rnorm(g * c_noi), g, c_noi))
 envs <- data.table(env = seq_len(g), x_true = x)
-if (!is.null(W)) {
-  W <- apply(W, 2, function(v) if (sd(v) > 0) (v - mean(v)) / sd(v) else v * 0)
-  W <- matrix(W, nrow = g)
-  colnames(W) <- paste0("w", seq_len(ncol(W)))
-  envs <- cbind(envs, as.data.table(W))
-}
+if (!is.null(W)) envs <- cbind(envs, as.data.table(W))
 
 # ── Genome, founders and trait ────────────────────────────────────────────
 founders <- runMacs(nInd = p$n_founders, nChr = p$n_chr, segSites = p$seg_sites,

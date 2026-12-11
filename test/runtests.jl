@@ -19,7 +19,8 @@ const BASE = Dict(
     "n_qtl_per_chr" => 50, "n_gen" => 3, "n_per_gen" => 200, "n_gen_pheno" => 2, "n_gen_geno" => 3,
     "n_env" => 1, "order_true" => 2, "coef_decay" => 0.5, "nugget" => 0.05, "records_per_ind" => 1,
     "h2" => 0.3, "n_herds" => 5, "var_herd" => 0.2, "sex_effect" => 0.5, "var_env_mean" => 1.0,
-    "n_envcov_informative" => 5, "n_envcov_noise" => 5, "envcov_noise_sd" => 0.3)
+    "n_envcov_informative" => 5, "n_envcov_noise" => 5, "n_envcov_factors" => 3,
+    "envcov_unique" => 0.5, "envcov_log_sd" => 1.0, "envcov_noise_sd" => 0.3)
 
 function simulate(dir, overrides; seed = 1)
     p = merge(BASE, overrides)

@@ -38,9 +38,13 @@ simulation_defaults:
   var_herd: 0.2
   sex_effect: 0.5
   var_env_mean: 1.0
-  n_envcov_informative: 10 # observed environmental covariates that depend on x
-  n_envcov_noise: 10       # observed environmental covariates that are pure noise
-  envcov_noise_sd: 0.3     # noise in the informative covariates
+  # observed environmental covariates (temperature, humidity, soil, ...):
+  n_envcov_informative: 10 # relevant: x is a random weighted sum of these
+  n_envcov_noise: 10       # irrelevant, but correlated with the relevant ones via the factors
+  n_envcov_factors: 3      # shared factors that correlate the covariates (0: independent)
+  envcov_unique: 0.5       # share of each covariate's variance not from the factors
+  envcov_log_sd: 1.0       # SD of log(covariate SD): covariates on different scales
+  envcov_noise_sd: 0.3     # measurement error SD, relative to each covariate's SD
 
 # ── Methods ──────────────────────────────────────────────────────────────
 # software: gem | dmu; model: am | gblup | rr | latent | mt | across;
@@ -50,7 +54,8 @@ simulation_defaults:
 #       (default for gblup). With reml + G, the REML estimates from A are
 #       used in a BLUP with G (for latent: also the estimated covariates).
 #       Genomic information is never used to estimate parameters.
-# covariate (rr): true | pca; order: Legendre order of the fitted model;
+# covariate (rr): true | pca_cov (PCA of the centred covariates, covariance)
+#       | pca_cor (PCA of the standardized covariates, correlation); order: Legendre order of the fitted model;
 # starts (latent): starting points; max_n_env: skip scenarios with more environments;
 # options: dmu_method (DMU $ANALYSE method), maxiter (GEM), pcg_tol (GEM),
 #          dmu5_maxit, dmu5_conv, dmu5_ram_mb (DMU5)
@@ -77,9 +82,12 @@ methods:
   dmu_rr_true_blup:  {software: dmu, model: rr, covariate: "true", mode: blup, order: 2}
   gem_rr_true_pcg:   {software: gem, model: rr, covariate: "true", mode: pcg, order: 2}
   dmu_rr_true_pcg:   {software: dmu, model: rr, covariate: "true", mode: pcg, order: 2}
-  gem_rr_pca_reml:   {software: gem, model: rr, covariate: pca, mode: reml, order: 2}
-  dmu_rr_pca_reml:   {software: dmu, model: rr, covariate: pca, mode: reml, order: 2}
-  gem_rr_pca_reml_G: {software: gem, model: rr, covariate: pca, mode: reml, order: 2, relationship: G}
+  gem_rr_pcacov_reml:   {software: gem, model: rr, covariate: pca_cov, mode: reml, order: 2}
+  dmu_rr_pcacov_reml:   {software: dmu, model: rr, covariate: pca_cov, mode: reml, order: 2}
+  gem_rr_pcacov_reml_G: {software: gem, model: rr, covariate: pca_cov, mode: reml, order: 2, relationship: G}
+  gem_rr_pcacor_reml:   {software: gem, model: rr, covariate: pca_cor, mode: reml, order: 2}
+  dmu_rr_pcacor_reml:   {software: dmu, model: rr, covariate: pca_cor, mode: reml, order: 2}
+  gem_rr_pcacor_reml_G: {software: gem, model: rr, covariate: pca_cor, mode: reml, order: 2, relationship: G}
   gem_mt_reml:       {software: gem, model: mt, mode: reml, max_n_env: 3}
   dmu_mt_reml:       {software: dmu, model: mt, mode: reml, max_n_env: 3}
   gem_mt_blup:       {software: gem, model: mt, mode: blup}
@@ -137,7 +145,9 @@ studies:
     grid:
       n_env: [10, 20, 40]
       n_envcov_noise: [0, 30]
-    methods: [gem_latent, gem_latent_G, gem_rr_pca_reml, dmu_rr_pca_reml, gem_rr_pca_reml_G,
+    methods: [gem_latent, gem_latent_G,
+              gem_rr_pcacov_reml, dmu_rr_pcacov_reml, gem_rr_pcacov_reml_G,
+              gem_rr_pcacor_reml, dmu_rr_pcacor_reml, gem_rr_pcacor_reml_G,
               gem_rr_true_reml, dmu_rr_true_reml, gem_across_reml, dmu_across_reml, oracle, oracle_G]
     # est.: across/rr REML minutes to ~1 h at 40 environments; latent covariates
     # (40 covariates, 5 starts) are the slowest, guessed at several hours.

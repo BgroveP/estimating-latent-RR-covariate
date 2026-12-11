@@ -75,19 +75,25 @@ function scale_covariate(x::AbstractVector{<:Real})
 end
 
 """
-    pca_covariate(ds) -> x
+    pca_covariate(ds; standardize = false) -> x
 
 Covariate per environment from the observed environmental covariates: the
-first principal component of the correlation between environments over all
-covariates `w*` (informative and noise alike), scaled to [-1, 1].
+scores of the first principal component of all covariates `w*` (relevant and
+irrelevant alike), scaled to [-1, 1]. The covariates are centred; by default
+not scaled (PCA of the covariance), so covariates with more variance weigh
+more. With `standardize = true` they are also scaled to variance 1 (PCA of
+the correlation), so all covariates weigh the same.
 """
-function pca_covariate(ds::Dataset)
+function pca_covariate(ds::Dataset; standardize::Bool = false)
     wcols = filter(c -> startswith(c, "w"), names(ds.envs))
     isempty(wcols) && error("the data set has no environmental covariates (w1, w2, ...)")
     W = Matrix{Float64}(ds.envs[:, wcols])        # environments × covariates
-    S = cor(permutedims(W))                        # environments × environments
-    v = eigen(Symmetric(S)).vectors[:, end]        # leading eigenvector
-    return scale_covariate(v)
+    W = W .- mean(W; dims = 1)                     # centre each covariate
+    if standardize
+        sd = std(W; dims = 1)
+        W = W ./ ifelse.(sd .> 0, sd, 1.0)         # a constant covariate stays 0
+    end
+    return scale_covariate(svd(W).U[:, 1])         # first PC scores
 end
 
 """
