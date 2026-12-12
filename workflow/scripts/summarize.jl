@@ -15,7 +15,9 @@
 # Reads data/<study>/<scenario>/rep<r>/ and results/fits/<study>/<scenario>/rep<r>/<method>/.
 # Writes to DIR:
 #   fits.csv       one row per fit: method, run time, memory, log-likelihood,
-#                  convergence, error, scenario parameters, |cor(x, x_true)|
+#                  convergence, REML iterations used (iterations) and their
+#                  limit (maxiter), starts for the covariates (nstarts,
+#                  latent only), error, scenario parameters, |cor(x, x_true)|
 #                  of the covariate used (rr, latent). Memory (MB, Linux
 #                  only): mem_peak_mb = peak resident memory of the Julia
 #                  process during the timed fit (after the warm-up),
@@ -53,6 +55,10 @@ function fit_row(study, scen, rep, fit::FitResult, ds, params)
         "time_fit" => g("time_fit"), "time_warmup" => g("time_warmup"),
         "time_reml" => g("time_reml"), "time_predict" => g("time_predict"),
         "logL" => g("logL"), "converged" => g("converged"), "iterations" => g("iterations"),
+        # settings of the fit, from its method (fits made before they were
+        # written to fit.json have them only there): REML iteration limit,
+        # and for latent covariates the number of starts
+        "maxiter" => LatentRR.reml_maxiter(s), "nstarts" => LatentRR.latent_starts(s),
         "sigma2_e" => g("sigma2_e"), "abs_cor_x" => absx,
         "mem_peak_mb" => g("mem_peak_mb"), "mem_before_mb" => g("mem_before_mb"),
         "mem_fit_mb" => g("mem_fit_mb"),

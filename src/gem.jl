@@ -261,7 +261,8 @@ function gem_extract(ds::Dataset, spec::MethodSpec, r)
     G, R = _estimates(est, term_est)
     info = Dict{String,Any}("logL" => loglikelihood(est), "converged" => est.converged,
                             "iterations" => est.iterations, "method_fit" => string(est.method),
-                            "sigma2_e" => mean(diag(R)))
+                            "sigma2_e" => mean(diag(R)),
+                            "maxiter" => reml_maxiter(spec), "nstarts" => latent_starts(spec))
     ids, U, comps = _solutions(r.pred, r.term)
     if spec.model == "across"
         pred = DataFrame(id = repeat(ids, outer = g), env = repeat(1:g, inner = length(ids)),

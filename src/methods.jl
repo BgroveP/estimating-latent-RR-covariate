@@ -47,6 +47,15 @@ Base.@kwdef struct MethodSpec
     options::Dict{String,Any} = Dict{String,Any}()
 end
 
+"GEM's default limit on REML iterations (`estimate(...; maxiter = 200)`)."
+const GEM_MAXITER = 200
+
+"Most REML iterations of a fit of `spec` (`options.maxiter`, else GEM's default); `missing` without REML."
+reml_maxiter(spec::MethodSpec) = spec.mode == "reml" ? Int(get(spec.options, "maxiter", GEM_MAXITER)) : missing
+
+"Starting points for the covariates of a latent fit; `missing` for other models."
+latent_starts(spec::MethodSpec) = spec.model == "latent" ? spec.starts : missing
+
 function MethodSpec(d::AbstractDict)
     s = Dict{Symbol,Any}(Symbol(k) => v for (k, v) in d)
     opts = Dict{String,Any}(string(k) => v for (k, v) in get(s, :options, Dict()))

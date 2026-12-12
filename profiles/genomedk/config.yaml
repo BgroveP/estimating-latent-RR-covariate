@@ -12,6 +12,9 @@ conda-prefix: .snakemake/conda
 latency-wait: 60
 retries: 1
 rerun-incomplete: true
+# rerun a job only when an input is newer than its outputs, not when its
+# parameters or code change: edits to the workflow do not refit everything
+rerun-triggers: [mtime]
 printshellcmds: true
 keep-going: true
 default-resources:
