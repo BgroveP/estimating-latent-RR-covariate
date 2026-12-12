@@ -51,6 +51,10 @@ label_scenarios <- function(d) {
 # estimated covariate, PCA covariates, true covariate, no GxE, oracle
 APPROACHES <- c("estimated covariate", "PCA covariate", "true covariate",
                 "no GxE (across)", "oracle (true covariances)")
+# One colour per approach in every figure, whichever approaches it shows
+# (Okabe-Ito palette, readable with colour-vision deficiency)
+APPROACH_COLOURS <- setNames(c("#D55E00", "#0072B2", "#009E73", "#999999", "#CC79A7"), APPROACHES)
+fill_approach <- scale_fill_manual(values = APPROACH_COLOURS, drop = TRUE)
 add_approach <- function(d) {
   if (nrow(d) == 0) return(d)
   d[, approach := fifelse(model == "latent", APPROACHES[1],
@@ -74,7 +78,7 @@ if (nrow(metrics) > 0) {
   for (s in intersect(c("validation", "unobserved"), unique(long$set))) {
     d <- long[set == s & is.finite(accuracy)]
     if (nrow(d) == 0) next
-    p <- ggplot(d, aes(method, accuracy, fill = approach)) +
+    p <- ggplot(d, aes(method, accuracy, fill = approach)) + fill_approach +
       geom_boxplot(outlier.size = 0.6) +
       facet_grid(measure ~ scenario_label) +
       labs(x = NULL, y = "Accuracy (correlation with true genetic value)", fill = NULL,
@@ -88,7 +92,7 @@ if (nrow(fits) > 0) {
   fits <- add_approach(label_scenarios(fits))
   d <- fits[is.finite(time_fit) & error == ""]
   if (nrow(d) > 0) {
-    p <- ggplot(d, aes(method, time_fit, fill = approach)) +
+    p <- ggplot(d, aes(method, time_fit, fill = approach)) + fill_approach +
       geom_boxplot(outlier.size = 0.6) + scale_y_log10() +
       facet_wrap(~scenario_label) +
       labs(x = NULL, y = "Run time (s, log scale)", fill = NULL, title = "Run time per fit") +
@@ -108,7 +112,7 @@ if (nrow(fits) > 0) {
     cat("no memory measurements (they need Linux): memory.png not drawn\n")
   } else {
     ml[, measure := factor(measure, c("peak during the fit", "above memory before the fit"))]
-    p <- ggplot(ml, aes(method, mem_mb, fill = approach)) +
+    p <- ggplot(ml, aes(method, mem_mb, fill = approach)) + fill_approach +
       geom_boxplot(outlier.size = 0.6) + scale_y_log10() +
       facet_grid(measure ~ scenario_label) +
       labs(x = NULL, y = "Memory (MB, log scale)", fill = NULL, title = "Peak memory per fit") +
@@ -118,7 +122,7 @@ if (nrow(fits) > 0) {
 
   dx <- fits[!is.na(abs_cor_x)]
   if (nrow(dx) > 0) {
-    p <- ggplot(dx, aes(method, abs_cor_x, fill = approach)) +
+    p <- ggplot(dx, aes(method, abs_cor_x, fill = approach)) + fill_approach +
       geom_boxplot(outlier.size = 0.6) + facet_wrap(~scenario_label) +
       labs(x = NULL, y = "|cor(covariate, true covariate)|", fill = NULL,
            title = "How well the covariate used matches the true latent covariate") +

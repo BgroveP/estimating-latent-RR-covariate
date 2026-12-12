@@ -76,6 +76,14 @@ methods:
   # with G, PCG: GEM's PCG applies G⁻¹ as an operator, while the direct solver
   # would hold G0⁻¹ ⊗ G⁻¹ (n_env² × n_genotyped² values) in memory
   oracle_G:             {model: mt, mode: pcg, relationship: G}
+  # latent covariates with other numbers of starts (s) and REML iteration
+  # limits (it), for the latent_tuning study; gem_latent is s5_it200
+  gem_latent_s1_it200:   {model: latent, mode: reml, order: 2, starts: 1}
+  gem_latent_s5_it200:   {model: latent, mode: reml, order: 2, starts: 5}
+  gem_latent_s20_it200:  {model: latent, mode: reml, order: 2, starts: 20}
+  gem_latent_s1_it1000:  {model: latent, mode: reml, order: 2, starts: 1, options: {maxiter: 1000}}
+  gem_latent_s5_it1000:  {model: latent, mode: reml, order: 2, starts: 5, options: {maxiter: 1000}}
+  gem_latent_s20_it1000: {model: latent, mode: reml, order: 2, starts: 20, options: {maxiter: 1000}}
 
 # ── Studies ──────────────────────────────────────────────────────────────
 studies:
@@ -110,3 +118,25 @@ studies:
         scenarios:
           n_env-20_: {mem_mb: 64000}
           n_env-40_: {mem_mb: 192000}       # extrapolated (×4 per doubling of n_env): above max_mem_mb, so left out
+
+  # Preliminary: does the latent covariate fit improve with more starts or a
+  # higher REML iteration limit, and does that depend on the number of
+  # environments? Latent fits only, with the pedigree. Same settings and
+  # seeds as the gxe scenarios without noise covariates (the latent model
+  # does not use the observed covariates), so replicates 1-5 should match
+  # gxe's data.
+  latent_tuning:
+    replicates: 5
+    fixed: {records_per_ind: 2, n_per_gen: 1000, n_envcov_noise: 0}
+    grid:
+      n_env: [10, 20, 40]
+    methods: [gem_latent_s1_it200, gem_latent_s5_it200, gem_latent_s20_it200,
+              gem_latent_s1_it1000, gem_latent_s5_it1000, gem_latent_s20_it1000]
+    # gxe's gem_latent (5 starts): median 0.8 h, at most 4 h per fit (6.6 h
+    # per job with the warm-up), below 7 GB; time grows with the starts
+    resources: {mem_mb: 16000, runtime: 720}
+    method_resources:
+      gem_latent_s5_it200:   {runtime: 2880}
+      gem_latent_s5_it1000:  {runtime: 4320}
+      gem_latent_s20_it200:  {runtime: 7200}
+      gem_latent_s20_it1000: {runtime: 9000}
