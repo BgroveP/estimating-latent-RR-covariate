@@ -1,5 +1,5 @@
-name = "GEMBench"
-uuid = "e6c1685a-fa8a-4940-ba80-b8a9ab0634f3"
+name = "LatentRR"
+uuid = "bd85f39b-c334-4037-918f-8e35060c47b3"
 version = "0.1.0"
 authors = ["Bjarke Poulsen"]
 

@@ -8,7 +8,6 @@ rule summarize:
     output:
         metrics="results/summary/{study}/metrics.csv",
         fits="results/summary/{study}/fits.csv",
-        agreement="results/summary/{study}/agreement.csv",
     params:
         scenarios=lambda w: json.dumps(SCENARIOS[w.study]),
         methods=lambda w: json.dumps(STUDIES[w.study]["methods"]),
@@ -27,7 +26,6 @@ rule figures:
     input:
         metrics="results/summary/{study}/metrics.csv",
         fits="results/summary/{study}/fits.csv",
-        agreement="results/summary/{study}/agreement.csv",
     output:
         touch("results/figures/{study}/done"),
     params:

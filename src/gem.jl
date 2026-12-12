@@ -41,9 +41,7 @@ end
 "GEM formula(s) and the label of the genetic term, for relationship `K`."
 function gem_formula(ds::Dataset, spec::MethodSpec, K::String)
     k = spec.order
-    if spec.model in ("am", "gblup")
-        return "y = $(_fixed_rhs(ds)) + (id|$K)", "id|$K"
-    elseif spec.model == "rr"
+    if spec.model == "rr"
         return "y = $(_fixed_rhs(ds, ["env"])) + (id|$K|leg(x,$k))", "id|$K|leg(x,$k)"
     elseif spec.model == "latent"
         return "y = $(_fixed_rhs(ds, ["env"])) + (id|$K|leg(latent(env),$k))", "id|$K|leg(latent(env),$k)"
@@ -57,7 +55,7 @@ end
 
 "Known variances in the form `estimate` takes: G genetic (co)variance, R residual (variance or matrix)."
 function _variances_kw(spec::MethodSpec, term::String, G::AbstractMatrix, R)
-    if spec.model in ("am", "gblup", "across")
+    if spec.model == "across"
         return [G[1, 1], R isa AbstractMatrix ? R[1, 1] : R]
     end
     Rm = R isa AbstractMatrix ? R : Matrix(R * I, spec.model == "mt" ? size(G, 1) : 1,
@@ -93,38 +91,6 @@ function _estimates(fit, term::String)
         vc = varcomp(fit)
         return fill(vc.estimate[1], 1, 1), fill(vc.estimate[end], 1, 1)
     end
-end
-
-"""
-    gem_start_values(ds, spec) -> (G, R)
-
-GEM's default REML starting values for the model of `spec` fitted with the
-pedigree: per trait, the residual variance after an OLS fit of the fixed
-effects, divided equally between the genetic term and the residual (for a
-random regression, the coefficient variances are further divided by the mean
-squared covariate of each coefficient); covariances start at zero. Returned in
-GEM's parameterization: `G` genetic (co)variance matrix, `R` residual matrix.
-DMU gets the same values (converted to its parameterization), so both
-programs start REML from the same point.
-
-Uses GEM internals (`build_model`, `MMESystem`, `_initial_values`,
-`build_multitrait`, `_mt_initial`, `_unpack`), as GEM has no public function
-for its starting values.
-"""
-function gem_start_values(ds::Dataset, spec::MethodSpec)
-    data = gem_data(ds, spec)
-    f, _ = gem_formula(ds, spec, "A")
-    cs = (; A = gem_covstr(ds, "A").A)
-    if spec.model in ("am", "gblup", "across")
-        θ = GEM._initial_values(GEM.MMESystem(GEM.build_model(f, data, cs)))
-        return fill(θ[1], 1, 1), fill(θ[end], 1, 1)
-    end
-    spec.model == "latent" && error("no DMU counterpart for latent covariates")
-    formulas = f isa AbstractVector ? f : [f]
-    omit = get(_base_kw(ds, spec), :omit, (;))
-    sys = GEM.build_multitrait(formulas, data, cs, omit)
-    G0, R0 = GEM._unpack(sys, GEM._mt_initial(sys))
-    return G0[1], R0[1]
 end
 
 "Covariate per environment (on [-1, 1]) used by an rr/latent fit."
@@ -241,9 +207,9 @@ function fit_gem(ds::Dataset, spec::MethodSpec)
         end
     end
 
-    # memory of the timed fit, comparable with DMU's (peak resident memory of
-    # its modules): free what the warm-up left, note the resident memory, and
-    # reset the process's peak so that it covers the timed fit only (Linux)
+    # memory of the timed fit: free what the warm-up left, note the resident
+    # memory, and reset the process's peak so that it covers the timed fit
+    # only (Linux)
     rss_before = _release_and_reset_peak!()
     r = _gem_run(ds, spec, data, cs)
     peak = _peak_rss_mb()
@@ -252,8 +218,7 @@ function fit_gem(ds::Dataset, spec::MethodSpec)
     info["time_reml"] = spec.mode == "reml" ? r.t_est : 0.0
     info["time_predict"] = r.t_pred
     # memory (MB):
-    #   mem_peak_mb    peak resident memory during the timed fit: what the
-    #                  program needs, as DMU's mem_peak_mb (Linux only)
+    #   mem_peak_mb    peak resident memory during the timed fit (Linux only)
     #   mem_before_mb  resident before the fit: Julia runtime, packages,
     #                  compiled code, data and relationship matrices
     #   mem_fit_mb     mem_peak_mb - mem_before_mb: what the fit itself adds
@@ -298,10 +263,7 @@ function gem_extract(ds::Dataset, spec::MethodSpec, r)
                             "iterations" => est.iterations, "method_fit" => string(est.method),
                             "sigma2_e" => mean(diag(R)))
     ids, U, comps = _solutions(r.pred, r.term)
-    if spec.model in ("am", "gblup")
-        pred = DataFrame(id = ids, env = 1, pred = U[:, 1])
-        info["env_cov"] = G
-    elseif spec.model == "across"
+    if spec.model == "across"
         pred = DataFrame(id = repeat(ids, outer = g), env = repeat(1:g, inner = length(ids)),
                          pred = repeat(U[:, 1], outer = g))
         info["env_cov"] = fill(G[1, 1], g, g)

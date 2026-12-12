@@ -1,4 +1,4 @@
-# Accuracy of predictions, and agreement between two fits
+# Accuracy of the predictions
 
 _cor(a, b) = length(a) > 2 && std(a) > 0 && std(b) > 0 ? cor(a, b) : NaN
 
@@ -43,27 +43,4 @@ function evaluate(ds::Dataset, fit::FitResult)
                     sqrt(mean(abs2, sub.tbv .- sub.pred))))
     end
     return out
-end
-
-"""
-    compare_fits(a, b) -> NamedTuple
-
-Agreement between two fits of the same model (e.g. GEM and DMU): correlation
-and largest absolute difference of the predictions, relative difference of the
-implied genetic covariance between environments (Frobenius norm) and of the
-residual variance, and the difference in log-likelihood.
-"""
-function compare_fits(a::FitResult, b::FitResult)
-    nanres = (cor_pred = NaN, maxabs_pred = NaN, reldiff_envcov = NaN, reldiff_sigma2e = NaN,
-              diff_logL = NaN, ncells = 0)
-    (failed(a) || failed(b)) && return nanres
-    d = innerjoin(rename(a.pred, :pred => :pa), rename(b.pred, :pred => :pb); on = [:id, :env])
-    nrow(d) == 0 && return nanres
-    Ga, Gb = a.info["env_cov"], b.info["env_cov"]
-    rel(x, y) = norm(x - y) / max(norm(x), norm(y), eps())
-    la, lb = get(a.info, "logL", NaN), get(b.info, "logL", NaN)
-    return (cor_pred = _cor(d.pa, d.pb), maxabs_pred = maximum(abs.(d.pa .- d.pb)),
-            reldiff_envcov = size(Ga) == size(Gb) ? rel(Ga, Gb) : NaN,
-            reldiff_sigma2e = rel([a.info["sigma2_e"]], [b.info["sigma2_e"]]),
-            diff_logL = something(la, NaN) - something(lb, NaN), ncells = nrow(d))
 end

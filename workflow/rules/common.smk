@@ -43,9 +43,7 @@ def applies(method, params):
     m = config["methods"][method]
     if "max_n_env" in m and params["n_env"] > m["max_n_env"]:
         return False
-    if m["model"] in ("am", "gblup") and params["n_env"] != 1:
-        return False
-    if m["model"] not in ("am", "gblup", "mt") and params["n_env"] == 1:
+    if m["model"] != "mt" and params["n_env"] == 1:
         return False
     if m["model"] == "latent" and params["n_env"] < 2 * (m.get("order", 2) + 1):
         return False

@@ -1,4 +1,4 @@
-# Configuration of the GEM.jl vs DMU benchmark (see README.md).
+# Configuration of the latent-covariate study with GEM.jl (see README.md).
 #
 # A study = scenarios (simulation settings) × replicates × methods.
 # Scenarios are `simulation_defaults`, overridden by the study's `fixed`
@@ -7,15 +7,11 @@
 # ── Software ─────────────────────────────────────────────────────────────
 julia: julia              # Julia executable (1.11 or later)
 rscript: Rscript          # Rscript with AlphaSimR, data.table, jsonlite, ggplot2
-threads: 4                # threads per fit: Julia threads for GEM, MKL/OMP threads for DMU
-dmu:
-  bindir: "/faststorage/project/QGG_softwares/opt/ghpc/dmu/dmuv6/current/bin"              # folder with dmu1, dmuai and dmu4; "" = found on PATH
-  path_prepend: []        # folders put first on PATH when DMU runs (e.g. a runtime library)
-  workdir: ""             # where DMU's working directories go; "" = $TMPDIR / system temp
+threads: 4                # Julia threads per fit
 
 max_mem_mb: 150000        # fits whose mem_mb (below) is larger are left out; retries stay below it
 seed_base: 20260000       # seed of replicate r is seed_base + r (same seeds in every scenario)
-studies_to_run: [agreement_single, agreement_multi, agreement_mt, gxe, scaling]
+studies_to_run: [gxe]
 
 # ── Simulation (AlphaSimR) ───────────────────────────────────────────────
 simulation_defaults:
@@ -47,98 +43,47 @@ simulation_defaults:
   envcov_noise_sd: 0.3     # measurement error SD, relative to each covariate's SD
 
 # ── Methods ──────────────────────────────────────────────────────────────
-# software: gem | dmu; model: am | gblup | rr | latent | mt | across;
+# All fitted with GEM.jl. model: rr | latent | mt | across;
 # mode: reml (estimate the parameters, always with the pedigree A)
-#       | blup (true variances, direct solver) | pcg (true variances, PCG / DMU5);
-# relationship: matrix used to PREDICT breeding values: A (default) or G
-#       (default for gblup). With reml + G, the REML estimates from A are
-#       used in a BLUP with G (for latent: also the estimated covariates).
+#       | blup (true variances, direct solver) | pcg (true variances, PCG);
+# relationship: matrix used to PREDICT breeding values: A (default) or G.
+#       With reml + G, the REML estimates from A (variances, and for latent
+#       the estimated covariates) are used in a BLUP with G.
 #       Genomic information is never used to estimate parameters.
 # covariate (rr): true | pca_cov (PCA of the centred covariates, covariance)
-#       | pca_cor (PCA of the standardized covariates, correlation); order: Legendre order of the fitted model;
-# starts (latent): starting points; max_n_env: skip scenarios with more environments;
-# options: dmu_method (DMU $ANALYSE method), maxiter (GEM), pcg_tol (GEM),
-#          dmu5_maxit, dmu5_conv, dmu5_ram_mb (DMU5)
+#       | pca_cor (PCA of the standardized covariates, correlation);
+# order: Legendre order of the fitted model; starts (latent): starting points;
+# max_n_env: skip scenarios with more environments;
+# options: maxiter (REML), pcg_tol, pcg_maxiter
+# (Method names keep the gem_ prefix of the combined GEM/DMU pipeline, so
+# that fits made before the split are found under the same names.)
 methods:
-  # single environment
-  gem_am_reml:     {software: gem, model: am, mode: reml}
-  dmu_am_reml:     {software: dmu, model: am, mode: reml}
-  gem_am_blup:     {software: gem, model: am, mode: blup}
-  dmu_am_blup:     {software: dmu, model: am, mode: blup}
-  gem_am_pcg:      {software: gem, model: am, mode: pcg}
-  dmu_am_pcg:      {software: dmu, model: am, mode: pcg}
-  gem_gblup_reml:  {software: gem, model: gblup, mode: reml}    # REML with A, BLUP with G
-  dmu_gblup_reml:  {software: dmu, model: gblup, mode: reml}
-  gem_gblup_blup:  {software: gem, model: gblup, mode: blup}
-  dmu_gblup_blup:  {software: dmu, model: gblup, mode: blup}
-  # several environments
-  gem_latent:        {software: gem, model: latent, mode: reml, order: 2, starts: 5}
-  gem_latent_G:      {software: gem, model: latent, mode: reml, order: 2, starts: 5, relationship: G}
-  gem_rr_true_reml:  {software: gem, model: rr, covariate: "true", mode: reml, order: 2}
-  dmu_rr_true_reml:  {software: dmu, model: rr, covariate: "true", mode: reml, order: 2}
-  gem_rr_true_reml_G: {software: gem, model: rr, covariate: "true", mode: reml, order: 2, relationship: G}
-  dmu_rr_true_reml_G: {software: dmu, model: rr, covariate: "true", mode: reml, order: 2, relationship: G}
-  gem_rr_true_blup:  {software: gem, model: rr, covariate: "true", mode: blup, order: 2}
-  dmu_rr_true_blup:  {software: dmu, model: rr, covariate: "true", mode: blup, order: 2}
-  gem_rr_true_pcg:   {software: gem, model: rr, covariate: "true", mode: pcg, order: 2}
-  dmu_rr_true_pcg:   {software: dmu, model: rr, covariate: "true", mode: pcg, order: 2}
-  gem_rr_pcacov_reml:   {software: gem, model: rr, covariate: pca_cov, mode: reml, order: 2}
-  dmu_rr_pcacov_reml:   {software: dmu, model: rr, covariate: pca_cov, mode: reml, order: 2}
-  gem_rr_pcacov_reml_G: {software: gem, model: rr, covariate: pca_cov, mode: reml, order: 2, relationship: G}
-  gem_rr_pcacor_reml:   {software: gem, model: rr, covariate: pca_cor, mode: reml, order: 2}
-  dmu_rr_pcacor_reml:   {software: dmu, model: rr, covariate: pca_cor, mode: reml, order: 2}
-  gem_rr_pcacor_reml_G: {software: gem, model: rr, covariate: pca_cor, mode: reml, order: 2, relationship: G}
-  gem_mt_reml:       {software: gem, model: mt, mode: reml, max_n_env: 3}
-  dmu_mt_reml:       {software: dmu, model: mt, mode: reml, max_n_env: 3}
-  gem_mt_blup:       {software: gem, model: mt, mode: blup}
-  dmu_mt_blup:       {software: dmu, model: mt, mode: blup, max_n_env: 20}
-  gem_mt_pcg:        {software: gem, model: mt, mode: pcg}
-  dmu_mt_pcg:        {software: dmu, model: mt, mode: pcg, max_n_env: 20}
-  gem_across_reml:   {software: gem, model: across, mode: reml}
-  dmu_across_reml:   {software: dmu, model: across, mode: reml}
-  oracle:            {software: gem, model: mt, mode: blup}                  # true covariances, A
+  # covariate estimated by REML
+  gem_latent:           {model: latent, mode: reml, order: 2, starts: 5}
+  gem_latent_G:         {model: latent, mode: reml, order: 2, starts: 5, relationship: G}
+  # covariate from the observed environmental covariates (PCA)
+  gem_rr_pcacov_reml:   {model: rr, covariate: pca_cov, mode: reml, order: 2}
+  gem_rr_pcacov_reml_G: {model: rr, covariate: pca_cov, mode: reml, order: 2, relationship: G}
+  gem_rr_pcacor_reml:   {model: rr, covariate: pca_cor, mode: reml, order: 2}
+  gem_rr_pcacor_reml_G: {model: rr, covariate: pca_cor, mode: reml, order: 2, relationship: G}
+  # true covariate known
+  gem_rr_true_reml:     {model: rr, covariate: "true", mode: reml, order: 2}
+  gem_rr_true_reml_G:   {model: rr, covariate: "true", mode: reml, order: 2, relationship: G}
+  # no GxE
+  gem_across_reml:      {model: across, mode: reml}
+  # oracle: multitrait BLUP with the true covariances between environments
+  oracle:               {model: mt, mode: blup}                    # A, direct solver
   # with G, PCG: GEM's PCG applies G⁻¹ as an operator, while the direct solver
   # would hold G0⁻¹ ⊗ G⁻¹ (n_env² × n_genotyped² values) in memory
-  oracle_G:          {software: gem, model: mt, mode: pcg, relationship: G}  # true covariances, G
+  oracle_G:             {model: mt, mode: pcg, relationship: G}
 
 # ── Studies ──────────────────────────────────────────────────────────────
 studies:
-  # Same model in both programs: do variance components, log-likelihoods and
-  # predictions agree, and how long does each take?
-  agreement_single:
-    replicates: 5
-    fixed: {n_env: 1, n_per_gen: 1000}
-    methods: [gem_am_reml, dmu_am_reml, gem_am_blup, dmu_am_blup, gem_am_pcg, dmu_am_pcg,
-              gem_gblup_reml, dmu_gblup_reml, gem_gblup_blup, dmu_gblup_blup]
-    # resources per fit job (runtime in minutes, mem_mb in MB). Rough
-    # estimates for GenomeDK with 4 threads; they include 3-5 min of Julia
-    # start-up and compilation. Measured at full size: GEM and DMU fits of
-    # the agreement studies take 1-4 min per job, GEM's peak memory is below
-    # 4 GB. `method_resources` overrides them for single methods.
-    resources: {mem_mb: 8000, runtime: 60}       # est. < 10 min per job
-
-  agreement_multi:
-    replicates: 5
-    fixed: {n_env: 6, records_per_ind: 3, n_per_gen: 500}
-    methods: [gem_rr_true_reml, dmu_rr_true_reml, gem_rr_true_reml_G, dmu_rr_true_reml_G,
-              gem_rr_true_blup, dmu_rr_true_blup, gem_rr_true_pcg, dmu_rr_true_pcg,
-              gem_mt_blup, dmu_mt_blup, gem_mt_pcg, dmu_mt_pcg, gem_across_reml, dmu_across_reml]
-    resources: {mem_mb: 8000, runtime: 120}      # measured 1-4 min per job
-
-  # Multitrait REML with 1, 2 and 3 traits (one per environment; 1 trait is
-  # GBLUP through the multitrait code). Animals are recorded in every
-  # environment, without residual covariances (separate records).
-  agreement_mt:
-    replicates: 5
-    fixed: {records_per_ind: 3, n_per_gen: 500}
-    grid:
-      n_env: [1, 2, 3]
-    methods: [gem_mt_reml, dmu_mt_reml, gem_mt_blup, dmu_mt_blup]
-    resources: {mem_mb: 8000, runtime: 120}      # measured 1-3 min per job (3 traits)
-
-  # GxE prediction: GEM with estimated covariates against the alternatives
-  # that standard software can fit. Parameters are estimated with the
-  # pedigree; the *_G methods predict with G using those estimates.
+  # GxE prediction: random regression on estimated covariates against the
+  # alternatives: a covariate from the observed environmental covariates
+  # (PCA), the true covariate, no GxE, and the oracle. Parameters are
+  # estimated with the pedigree; the *_G methods predict with G using those
+  # estimates.
   gxe:
     replicates: 10
     fixed: {records_per_ind: 2, n_per_gen: 1000}
@@ -146,15 +91,15 @@ studies:
       n_env: [10, 20, 40]
       n_envcov_noise: [0, 30]
     methods: [gem_latent, gem_latent_G,
-              gem_rr_pcacov_reml, dmu_rr_pcacov_reml, gem_rr_pcacov_reml_G,
-              gem_rr_pcacor_reml, dmu_rr_pcacor_reml, gem_rr_pcacor_reml_G,
-              gem_rr_true_reml, dmu_rr_true_reml, gem_across_reml, dmu_across_reml, oracle, oracle_G]
+              gem_rr_pcacov_reml, gem_rr_pcacov_reml_G, gem_rr_pcacor_reml, gem_rr_pcacor_reml_G,
+              gem_rr_true_reml, gem_across_reml, oracle, oracle_G]
     # est.: across/rr REML minutes to ~1 h at 40 environments; latent covariates
     # (40 covariates, 5 starts) are the slowest, guessed at several hours.
     # oracle (n_env-trait BLUP, direct solver, A): memory grows ~ n_env²;
     # measured peak 4-10 GB at 10 environments, 20-31 GB at 20 (OOM at 32 GB).
     # `scenarios` overrides a method's resources in the scenarios whose
-    # name contains the key.
+    # name contains the key. Resources are rough estimates for GenomeDK with
+    # 4 threads per fit.
     resources: {mem_mb: 16000, runtime: 480}
     method_resources:
       gem_latent:   {mem_mb: 32000, runtime: 2880}
@@ -165,17 +110,3 @@ studies:
         scenarios:
           n_env-20_: {mem_mb: 64000}
           n_env-40_: {mem_mb: 192000}       # extrapolated (×4 per doubling of n_env): above max_mem_mb, so left out
-
-  # Run time and memory as the data grow (pedigree animal model)
-  scaling:
-    replicates: 2
-    fixed: {n_env: 1, n_gen_geno: 1, n_snp_per_chr: 100}
-    grid:
-      n_per_gen: [1000, 5000, 20000]     # animals = (n_gen + 1) × n_per_gen
-    methods: [gem_am_reml, dmu_am_reml, gem_am_blup, dmu_am_blup, gem_am_pcg, dmu_am_pcg]
-    resources: {mem_mb: 32000, runtime: 240}     # est. < 1 h per job at 100,000 animals
-    # at 100,000 animals GEM's AM REML ran out of 32 GB (3.6 GB at 25,000)
-    # and DMU's AM REML did not finish in 3.6 h (4-5 min at 25,000)
-    method_resources:
-      gem_am_reml: {scenarios: {n_per_gen-20000: {mem_mb: 128000}}}
-      dmu_am_reml: {scenarios: {n_per_gen-20000: {runtime: 2880}}}

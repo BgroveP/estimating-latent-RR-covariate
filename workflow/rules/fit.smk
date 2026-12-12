@@ -1,4 +1,4 @@
-# Fitting the methods with GEM.jl or DMU
+# Fitting the methods with GEM.jl
 
 
 # Install and precompile the Julia environment once (GEM.jl from GitHub)
@@ -25,7 +25,6 @@ rule fit:
         "results/fits/{study}/{scenario}/rep{rep}/{method}/pred.csv",
     params:
         spec=lambda w: json.dumps(method_spec(w.method)),
-        dmu=json.dumps(config["dmu"]),
         datadir=lambda w, input: os.path.dirname(input.data),
         outdir=lambda w, output: os.path.dirname(output[0]),
         julia=config["julia"],
@@ -45,8 +44,8 @@ rule fit:
         set +e
         mkdir -p {params.outdir}
         timeout {params.limit} {params.julia} --project=. -t {threads} workflow/scripts/fit.jl \
-            --data {params.datadir} --out {params.outdir} --threads {threads} \
-            --method '{params.spec}' --dmu '{params.dmu}' > {log} 2>&1
+            --data {params.datadir} --out {params.outdir} \
+            --method '{params.spec}' > {log} 2>&1
         status=$?
         if [ ! -f {output[0]} ]; then
             msg="fit did not finish (exit status $status; 124 = time limit of {params.limit} s)"

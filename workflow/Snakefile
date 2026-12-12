@@ -1,4 +1,5 @@
-# Benchmark of GEM.jl against DMU on data simulated with AlphaSimR.
+# Random regression on estimated (latent) environmental covariates with
+# GEM.jl, on data simulated with AlphaSimR.
 #
 #   snakemake -n                                   # dry run: list the jobs
 #   snakemake --cores 8 --use-conda                # run locally
@@ -9,7 +10,7 @@
 # Layout:
 #   data/{study}/{scenario}/rep{rep}/               simulated data (AlphaSimR)
 #   results/fits/{study}/{scenario}/rep{rep}/{method}/fit.json, pred.csv
-#   results/summary/{study}/{metrics,fits,agreement}.csv
+#   results/summary/{study}/{metrics,fits}.csv
 #   results/figures/{study}/*.png
 
 import itertools
