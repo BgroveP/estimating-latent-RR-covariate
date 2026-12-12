@@ -11,6 +11,7 @@ rule summarize:
         agreement="results/summary/{study}/agreement.csv",
     params:
         scenarios=lambda w: json.dumps(SCENARIOS[w.study]),
+        methods=lambda w: json.dumps(STUDIES[w.study]["methods"]),
         julia=config["julia"],
     log:
         "logs/summarize/{study}.log",
@@ -19,7 +20,7 @@ rule summarize:
         runtime=60,
     shell:
         "{params.julia} --project=. workflow/scripts/summarize.jl --study {wildcards.study} "
-        "--scenarios '{params.scenarios}' --out results/summary/{wildcards.study} > {log} 2>&1"
+        "--scenarios '{params.scenarios}' --methods '{params.methods}' --out results/summary/{wildcards.study} > {log} 2>&1"
 
 
 rule figures:

@@ -4,7 +4,13 @@
 # and compare GEM with DMU.
 #
 #   julia --project=. workflow/scripts/summarize.jl --study NAME \
-#         --scenarios '<json: scenario -> simulation parameters>' --out DIR
+#         --scenarios '<json: scenario -> simulation parameters>' --out DIR \
+#         [--methods '<json: list of method names>']
+#
+# With --methods, only fits of those methods are read: folders of methods
+# no longer in the configuration (fitted to older data) are left out.
+# Fits that have not finished (no fit.json) are skipped, so it can be run
+# on a study whose fits are still running.
 #
 # Reads data/<study>/<scenario>/rep<r>/ and results/fits/<study>/<scenario>/rep<r>/<method>/.
 # Writes to DIR:
@@ -93,6 +99,7 @@ function main(args)
     study = getarg(args, "--study")
     scen = JSON.parse(getarg(args, "--scenarios"))
     out = getarg(args, "--out")
+    methods = "--methods" in args ? Set(String.(JSON.parse(getarg(args, "--methods")))) : nothing
     mkpath(out)
     fitsroot = joinpath("results", "fits", study)
 
@@ -107,6 +114,7 @@ function main(args)
             ds = load_dataset(joinpath("data", study, sname, repdir))
             fitsd = Dict{String,FitResult}()
             for m in sort(readdir(joinpath(sdir, repdir)))
+                methods === nothing || m in methods || continue
                 f = joinpath(sdir, repdir, m)
                 isfile(joinpath(f, "fit.json")) || continue
                 fit = read_fit(f)
